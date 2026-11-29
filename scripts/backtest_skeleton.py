@@ -118,6 +118,8 @@ def main():
 
     print("=== 骨架自检: %s ===" % ("通过, 信号插槽 default_signal 恒返 None, 待缠论递归接入" if not any_fail else "失败"))
     # 调参/验证划分结果落盘, 供 P1-B 信号开发时锁定同一口径
+    import os
+    os.makedirs("data", exist_ok=True)
     with open("data/backtest_skeleton.json", "w", encoding="utf-8") as f:
         json.dump({"skeleton": "walk-forward-v0", "train_ratio": TRAIN_RATIO,
                    "zigzag_pct": ZIGZAG_PCT, "horizon": PREDICT_HORIZON,

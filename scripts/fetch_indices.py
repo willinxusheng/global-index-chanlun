@@ -160,6 +160,8 @@ def main():
         print(json.dumps(payload)[:0])
         sys.exit(1)
 
+    import os
+    os.makedirs("data", exist_ok=True)
     with open("data/indices.json", "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
     print("REAL_EXIT=0 data/indices.json 写盘成功 (%d 指数)" % len(out_indices))
