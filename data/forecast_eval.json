@@ -1,0 +1,32 @@
+{
+ "sh": {
+  "samples": 728,
+  "coverage": 0.7871,
+  "mean_width_pct": 4.73
+ },
+ "hsi": {
+  "samples": 738,
+  "coverage": 0.874,
+  "mean_width_pct": 6.76
+ },
+ "spx": {
+  "samples": 754,
+  "coverage": 0.7891,
+  "mean_width_pct": 4.07
+ },
+ "ndx": {
+  "samples": 754,
+  "coverage": 0.7798,
+  "mean_width_pct": 5.75
+ },
+ "ks11": {
+  "samples": 734,
+  "coverage": 0.7916,
+  "mean_width_pct": 8.83
+ },
+ "n225": {
+  "samples": 732,
+  "coverage": 0.8593,
+  "mean_width_pct": 6.36
+ }
+}
