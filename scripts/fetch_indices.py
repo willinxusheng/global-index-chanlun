@@ -152,7 +152,9 @@ def main():
             fatal = True
             continue
 
-        main_name = "eastmoney" if "eastmoney" in got else ("tencent" if "tencent" in got else "yahoo")
+        # 主源择优: 存活源中数据量最多者(并列时按 东财>腾讯>Yahoo 优先级)
+        prio = {"eastmoney": 0, "tencent": 1, "yahoo": 2}
+        main_name = sorted(got, key=lambda n: (-len(got[n]["klines"]), prio[n]))[0]
         bars = got[main_name]["klines"]
         others = [n for n in got if n != main_name]
 
