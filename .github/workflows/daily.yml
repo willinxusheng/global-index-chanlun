@@ -25,19 +25,29 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Clean stale diagnostics
+        run: rm -f data/fetch_error.txt data/predict_error.txt
+
       - name: Fetch 6 indices (gates G0-G6)
         run: python scripts/fetch_indices.py
 
       - name: Predict P1-B v0 (gates G7 + walk-forward eval)
-        run: python scripts/predict.py
+        shell: bash
+        run: |
+          set +e
+          python scripts/predict.py > /tmp/predict.log 2>&1
+          code=$?
+          tail -40 /tmp/predict.log
+          if [ $code -ne 0 ] && [ ! -f data/predict_error.txt ]; then cp /tmp/predict.log data/predict_error.txt; fi
+          exit $code
 
       - name: Commit fetch diagnostics on failure
         if: failure()
         run: |
           git config user.name "gic-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f data/fetch_error.txt
-          git diff --cached --quiet || git commit -m "ci: fetch diagnostics [skip ci]"
+          for f in data/fetch_error.txt data/predict_error.txt; do [ -f "$f" ] && git add -f "$f"; done
+          git diff --cached --quiet || git commit -m "ci: fetch/predict diagnostics [skip ci]"
           git push
 
       - name: Commit data (CI exclusive write)
