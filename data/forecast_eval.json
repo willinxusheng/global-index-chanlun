@@ -1,32 +1,86 @@
 {
  "sh": {
-  "samples": 728,
-  "coverage": 0.7871,
-  "mean_width_pct": 4.73
+  "k_atr": 1.0,
+  "cal_train_coverage": 0.834,
+  "samples": 719,
+  "coverage": 0.8359,
+  "mean_width_pct": 8.33,
+  "touch_coverage": 0.9986,
+  "v0_val_samples": 719,
+  "v0_val_coverage": 0.4645,
+  "v0_val_width_pct": 4.7,
+  "v0_touch_coverage": 0.7844,
+  "ensemble_dir_hit": 0.5251,
+  "ensemble_dir_n": 179
  },
  "hsi": {
-  "samples": 738,
-  "coverage": 0.874,
-  "mean_width_pct": 6.76
+  "k_atr": 1.2,
+  "cal_train_coverage": 0.8679,
+  "samples": 729,
+  "coverage": 0.893,
+  "mean_width_pct": 15.01,
+  "touch_coverage": 1.0,
+  "v0_val_samples": 729,
+  "v0_val_coverage": 0.4486,
+  "v0_val_width_pct": 6.67,
+  "v0_touch_coverage": 0.8724,
+  "ensemble_dir_hit": 0.4902,
+  "ensemble_dir_n": 153
  },
  "spx": {
-  "samples": 754,
-  "coverage": 0.7891,
-  "mean_width_pct": 4.07
+  "k_atr": 1.2,
+  "cal_train_coverage": 0.8736,
+  "samples": 745,
+  "coverage": 0.8926,
+  "mean_width_pct": 9.1,
+  "touch_coverage": 1.0,
+  "v0_val_samples": 745,
+  "v0_val_coverage": 0.4094,
+  "v0_val_width_pct": 4.02,
+  "v0_touch_coverage": 0.7879,
+  "ensemble_dir_hit": 0.5024,
+  "ensemble_dir_n": 207
  },
  "ndx": {
-  "samples": 754,
-  "coverage": 0.7798,
-  "mean_width_pct": 5.75
+  "k_atr": 1.2,
+  "cal_train_coverage": 0.8647,
+  "samples": 745,
+  "coverage": 0.8953,
+  "mean_width_pct": 12.77,
+  "touch_coverage": 1.0,
+  "v0_val_samples": 745,
+  "v0_val_coverage": 0.4107,
+  "v0_val_width_pct": 5.7,
+  "v0_touch_coverage": 0.7866,
+  "ensemble_dir_hit": 0.5413,
+  "ensemble_dir_n": 218
  },
  "ks11": {
-  "samples": 734,
-  "coverage": 0.7916,
-  "mean_width_pct": 8.83
+  "k_atr": 1.2,
+  "cal_train_coverage": 0.8478,
+  "samples": 725,
+  "coverage": 0.8014,
+  "mean_width_pct": 20.55,
+  "touch_coverage": 1.0,
+  "v0_val_samples": 725,
+  "v0_val_coverage": 0.3724,
+  "v0_val_width_pct": 8.72,
+  "v0_touch_coverage": 0.789,
+  "ensemble_dir_hit": 0.5938,
+  "ensemble_dir_n": 192
  },
  "n225": {
-  "samples": 732,
-  "coverage": 0.8593,
-  "mean_width_pct": 6.36
+  "k_atr": 1.4,
+  "cal_train_coverage": 0.8659,
+  "samples": 723,
+  "coverage": 0.9101,
+  "mean_width_pct": 17.66,
+  "touch_coverage": 1.0,
+  "v0_val_samples": 723,
+  "v0_val_coverage": 0.4481,
+  "v0_val_width_pct": 6.33,
+  "v0_touch_coverage": 0.8575,
+  "ensemble_dir_hit": 0.5269,
+  "ensemble_dir_n": 167
  }
 }
