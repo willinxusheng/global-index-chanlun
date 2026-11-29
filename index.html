@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全球指数缠论雷达 · P1</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e;
+    --up: #e24b4a; --down: #2ea26b; --accent: #58a6ff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; padding: 20px; max-width: 1280px; margin: 0 auto; }
+  h1 { font-size: 18px; font-weight: 500; margin-bottom: 4px; }
+  .sub { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tab { padding: 6px 14px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; }
+  .tab.active { background: #1f6feb33; border-color: var(--accent); color: var(--accent); }
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .chip { padding: 3px 10px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; }
+  .chip.active { color: var(--text); border-color: var(--muted); }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+  .meta { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+  .meta b { color: var(--text); font-weight: 500; }
+  #chartwrap { position: relative; }
+  svg { display: block; width: 100%; height: auto; }
+  #tip { position: absolute; pointer-events: none; background: #0d1117ee; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.7; display: none; white-space: nowrap; z-index: 5; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .foot { color: var(--muted); font-size: 12px; margin-top: 14px; }
+  .err { color: #f0883e; padding: 20px 0; }
+</style>
+</head>
+<body>
+  <h1>全球指数缠论雷达 <span style="color:var(--muted);font-size:13px;">P1-A 历史走势（SVG 矢量）</span></h1>
+  <div class="sub" id="gen"></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="panel">
+    <div class="meta" id="meta"></div>
+    <div class="toolbar">
+      <span style="color:var(--muted);font-size:12px;">区间</span>
+      <button class="chip" data-range="60">3月</button>
+      <button class="chip" data-range="120">6月</button>
+      <button class="chip" data-range="250">1年</button>
+      <button class="chip active" data-range="0">全部</button>
+      <span style="color:var(--muted);font-size:12px;margin-left:12px;">形态</span>
+      <button class="chip active" data-type="candle">K线</button>
+      <button class="chip" data-type="line">收盘线</button>
+    </div>
+    <div id="chartwrap">
+      <div id="tip"></div>
+      <div id="chart"></div>
+    </div>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--up)"></span>上涨</span>
+      <span><span class="sw" style="background:var(--down)"></span>下跌</span>
+      <span><span class="sw" style="background:var(--accent)"></span>收盘线</span>
+      <span style="margin-left:auto;">区间套（大/小级别嵌套带）将于 P1-B 接入</span>
+    </div>
+  </div>
+  <div class="foot">数据源：东方财富（主）＋ 腾讯 fqkline（A股/港股/美股交叉验证）· 门禁 G1-G6 · CI 独家写盘</div>
+
+<script>
+"use strict";
+const NS = "http://www.w3.org/2000/svg";
+const W = 1200, H = 640, PL = 16, PR = 78, PT = 36;
+const PRICE_TOP = PT, PRICE_BOT = 500, VOL_TOP = 524, VOL_BOT = 604, XL_Y = 626;
+const PLOT_L = PL, PLOT_R = W - PR;
+
+let DATA = null, CUR = "sh", RANGE = 0, TYPE = "candle";
+const fmt = n => Number(n).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+const el = id => document.getElementById(id);
+
+function svgEl(tag, attrs) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+
+function renderTabs() {
+  const box = el("tabs"); box.innerHTML = "";
+  Object.keys(DATA.indices).forEach(key => {
+    const idx = DATA.indices[key];
+    const b = document.createElement("button");
+    b.className = "tab" + (key === CUR ? " active" : "");
+    b.textContent = idx.market + "·" + idx.name;
+    b.onclick = () => { CUR = key; renderTabs(); render(); };
+    box.appendChild(b);
+  });
+}
+
+function renderMeta() {
+  const idx = DATA.indices[CUR];
+  const last = idx.klines[idx.klines.length - 1];
+  const prev = idx.klines[idx.klines.length - 2] || last;
+  const chg = (last[2] - prev[2]) / prev[2] * 100;
+  const up = chg >= 0;
+  el("meta").innerHTML =
+    '<span>最新 <b>' + last[0] + '</b> 收盘 <b>' + fmt(last[2]) + '</b></span>' +
+    '<span>涨跌 <b style="color:' + (up ? "var(--up)" : "var(--down)") + '">' + (up ? "+" : "") + chg.toFixed(2) + '%</b></span>' +
+    '<span>样本 <b>' + idx.count + '</b> 根日K（' + idx.klines[0][0] + ' 起）</span>' +
+    '<span>市场时区 <b>' + idx.tz + '</b></span>' +
+    '<span>主源 <b>' + idx.source + '</b></span>';
+}
+
+function render() {
+  if (!DATA) return;
+  renderMeta();
+  const all = DATA.indices[CUR].klines;
+  const bars = RANGE > 0 ? all.slice(-RANGE) : all;
+  const chart = el("chart"); chart.innerHTML = "";
+  const svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img" });
+  svg.setAttribute("aria-label", DATA.indices[CUR].name + "历史走势图");
+
+  const n = bars.length;
+  const slot = (PLOT_R - PLOT_L) / n;
+  let hi = -Infinity, lo = Infinity, vmax = 0;
+  bars.forEach(b => { hi = Math.max(hi, b[3]); lo = Math.min(lo, b[4]); vmax = Math.max(vmax, b[5]); });
+  const pad = (hi - lo) * 0.06 || hi * 0.01;
+  hi += pad; lo -= pad;
+  const yP = v => PRICE_BOT - (v - lo) / (hi - lo) * (PRICE_BOT - PRICE_TOP);
+  const yV = v => VOL_BOT - (v / (vmax || 1)) * (VOL_BOT - VOL_TOP);
+  const xC = i => PLOT_L + slot * (i + 0.5);
+
+  // 网格 + 价格刻度
+  for (let g = 0; g <= 4; g++) {
+    const v = lo + (hi - lo) * g / 4, y = yP(v);
+    svg.appendChild(svgEl("line", { x1: PLOT_L, x2: PLOT_R, y1: y, y2: y, stroke: "#21262d", "stroke-width": 0.5 }));
+    const t = svgEl("text", { x: PLOT_R + 6, y: y + 4, fill: "#8b949e", "font-size": 11 });
+    t.textContent = fmt(v); svg.appendChild(t);
+  }
+  // 日期刻度
+  const steps = Math.min(7, n);
+  for (let s = 0; s < steps; s++) {
+    const i = Math.round(s * (n - 1) / Math.max(steps - 1, 1));
+    const t = svgEl("text", { x: xC(i), y: XL_Y, fill: "#8b949e", "font-size": 11, "text-anchor": "middle" });
+    t.textContent = bars[i][0].slice(5); svg.appendChild(t);
+    svg.appendChild(svgEl("line", { x1: xC(i), x2: xC(i), y1: PRICE_BOT, y2: PRICE_BOT + 4, stroke: "#30363d", "stroke-width": 0.5 }));
+  }
+  // 成交量
+  bars.forEach((b, i) => {
+    svg.appendChild(svgEl("rect", {
+      x: xC(i) - slot * 0.3, width: Math.max(slot * 0.6, 1),
+      y: yV(b[5]), height: VOL_BOT - yV(b[5]),
+      fill: b[2] >= b[1] ? "#e24b4a55" : "#2ea26b55"
+    }));
+  });
+  // K线 / 收盘线
+  if (TYPE === "candle") {
+    const bw = Math.max(slot * 0.6, 1);
+    bars.forEach((b, i) => {
+      const up = b[2] >= b[1], c = up ? "#e24b4a" : "#2ea26b";
+      const x = xC(i), yO = yP(b[1]), yC = yP(b[2]);
+      svg.appendChild(svgEl("line", { x1: x, x2: x, y1: yP(b[3]), y2: yP(b[4]), stroke: c, "stroke-width": 1 }));
+      svg.appendChild(svgEl("rect", {
+        x: x - bw / 2, width: bw,
+        y: Math.min(yO, yC), height: Math.max(Math.abs(yC - yO), 1),
+        fill: up ? "#0d1117" : c, stroke: c, "stroke-width": 1
+      }));
+    });
+  } else {
+    const pts = bars.map((b, i) => xC(i).toFixed(1) + "," + yP(b[2]).toFixed(1)).join(" ");
+    svg.appendChild(svgEl("polyline", { points: pts, fill: "none", stroke: "#58a6ff", "stroke-width": 1.5, "stroke-linejoin": "round" }));
+  }
+
+  // 十字光标 + 提示框
+  const xhair = svgEl("line", { x1: 0, x2: 0, y1: PRICE_TOP, y2: VOL_BOT, stroke: "#58a6ff", "stroke-width": 0.5, "stroke-dasharray": "3 3", visibility: "hidden" });
+  svg.appendChild(xhair);
+  const wrap = el("chartwrap"), tip = el("tip");
+  svg.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect();
+    const px = (ev.clientX - r.left) / r.width * W;
+    const i = Math.max(0, Math.min(n - 1, Math.floor((px - PLOT_L) / slot)));
+    const b = bars[i];
+    xhair.setAttribute("x1", xC(i)); xhair.setAttribute("x2", xC(i));
+    xhair.setAttribute("visibility", "visible");
+    const prev = bars[i - 1] || b;
+    const chg = (b[2] - prev[2]) / prev[2] * 100;
+    tip.style.display = "block";
+    tip.innerHTML = "<b>" + b[0] + "</b><br>开 " + fmt(b[1]) + "　收 " + fmt(b[2]) +
+      "<br>高 " + fmt(b[3]) + "　低 " + fmt(b[4]) +
+      "<br>量 " + fmt(b[5]) + "　<span style='color:" + (chg >= 0 ? "var(--up)" : "var(--down)") + "'>" + (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%</span>";
+    const wr = wrap.getBoundingClientRect();
+    let tx = ev.clientX - wr.left + 14, ty = ev.clientY - wr.top + 10;
+    if (tx + 170 > wr.width) tx -= 190;
+    if (ty + 110 > wr.height) ty -= 120;
+    tip.style.left = tx + "px"; tip.style.top = ty + "px";
+  });
+  svg.addEventListener("mouseleave", () => { xhair.setAttribute("visibility", "hidden"); tip.style.display = "none"; });
+
+  chart.appendChild(svg);
+}
+
+document.querySelectorAll(".chip[data-range]").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".chip[data-range]").forEach(x => x.classList.remove("active"));
+  b.classList.add("active"); RANGE = +b.dataset.range; render();
+});
+document.querySelectorAll(".chip[data-type]").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".chip[data-type]").forEach(x => x.classList.remove("active"));
+  b.classList.add("active"); TYPE = b.dataset.type; render();
+});
+
+fetch("data/indices.json").then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+  .then(d => {
+    DATA = d;
+    el("gen").textContent = "数据生成于 " + d.generated_at.replace("T", " ") + " · 门禁 G1-G6 全绿 · " +
+      Object.keys(d.indices).length + " 指数";
+    renderTabs(); render();
+  })
+  .catch(e => { el("chart").innerHTML = '<div class="err">数据加载失败: ' + e.message + ' — 请确认 data/indices.json 已由 CI 生成</div>'; });
+</script>
+</body>
+</html>

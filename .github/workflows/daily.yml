@@ -1,0 +1,41 @@
+name: daily-refresh
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "35 7 * * 1-5"  # UTC 07:35 = 北京 15:35, 仅作 cron-job.org 的兜底备份
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  fetch-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch 6 indices (gates G1-G6)
+        run: python scripts/fetch_indices.py
+
+      - name: Commit data (CI exclusive write)
+        run: |
+          git config user.name "gic-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f data/indices.json
+          git diff --cached --quiet || git commit -m "ci: refresh indices.json"
+          git push
+
+      - name: Deploy GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - uses: actions/deploy-pages@v4
