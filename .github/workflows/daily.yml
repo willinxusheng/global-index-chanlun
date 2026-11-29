@@ -28,6 +28,9 @@ jobs:
       - name: Fetch 6 indices (gates G0-G6)
         run: python scripts/fetch_indices.py
 
+      - name: Predict P1-B v0 (gates G7 + walk-forward eval)
+        run: python scripts/predict.py
+
       - name: Commit fetch diagnostics on failure
         if: failure()
         run: |
@@ -41,7 +44,7 @@ jobs:
         run: |
           git config user.name "gic-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f data/indices.json
+          git add -f data/indices.json data/forecast_eval.json
           git diff --cached --quiet || git commit -m "ci: refresh indices.json"
           git push
 

@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>全球指数缠论雷达 · P1</title>
+<title>全球指数缠论雷达 · P1-B</title>
 <style>
   :root {
     --bg: #0d1117; --panel: #161b22; --border: #30363d;
     --text: #e6edf3; --muted: #8b949e;
-    --up: #e24b4a; --down: #2ea26b; --accent: #58a6ff;
+    --up: #e24b4a; --down: #2ea26b; --accent: #58a6ff; --amber: #d29922;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: var(--bg); color: var(--text); font: 14px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; padding: 20px; max-width: 1280px; margin: 0 auto; }
@@ -18,22 +18,25 @@
   .tab { padding: 6px 14px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; }
   .tab.active { background: #1f6feb33; border-color: var(--accent); color: var(--accent); }
   .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
-  .chip { padding: 3px 10px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; }
+  .chip { padding: 3px 10px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; user-select: none; }
   .chip.active { color: var(--text); border-color: var(--muted); }
+  .chip.on { color: var(--accent); border-color: var(--accent); }
   .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
-  .meta { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+  .meta { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-bottom: 8px; }
   .meta b { color: var(--text); font-weight: 500; }
   #chartwrap { position: relative; }
   svg { display: block; width: 100%; height: auto; }
+  #chartsvg { cursor: crosshair; touch-action: none; }
+  #chartsvg.panning { cursor: grabbing; }
   #tip { position: absolute; pointer-events: none; background: #0d1117ee; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.7; display: none; white-space: nowrap; z-index: 5; }
-  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
   .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
   .foot { color: var(--muted); font-size: 12px; margin-top: 14px; }
   .err { color: #f0883e; padding: 20px 0; }
 </style>
 </head>
 <body>
-  <h1>全球指数缠论雷达 <span style="color:var(--muted);font-size:13px;">P1-A 历史走势（SVG 矢量）</span></h1>
+  <h1>全球指数缠论雷达 <span style="color:var(--muted);font-size:13px;">P1-B 缠论笔+Fibonacci 预测 v0</span></h1>
   <div class="sub" id="gen"></div>
   <div class="tabs" id="tabs"></div>
   <div class="panel">
@@ -42,11 +45,14 @@
       <span style="color:var(--muted);font-size:12px;">区间</span>
       <button class="chip" data-range="60">3月</button>
       <button class="chip" data-range="120">6月</button>
-      <button class="chip" data-range="250">1年</button>
-      <button class="chip active" data-range="0">全部</button>
+      <button class="chip active" data-range="250">1年</button>
+      <button class="chip" data-range="0">全部</button>
       <span style="color:var(--muted);font-size:12px;margin-left:12px;">形态</span>
       <button class="chip active" data-type="candle">K线</button>
       <button class="chip" data-type="line">收盘线</button>
+      <span style="color:var(--muted);font-size:12px;margin-left:12px;">图层</span>
+      <button class="chip on" data-layer="forecast">预测区间</button>
+      <span style="color:var(--muted);font-size:12px;margin-left:auto;">滚轮缩放 · 拖拽平移 · 双击复位 · 底部总览条可快速跳转</span>
     </div>
     <div id="chartwrap">
       <div id="tip"></div>
@@ -55,20 +61,23 @@
     <div class="legend">
       <span><span class="sw" style="background:var(--up)"></span>上涨</span>
       <span><span class="sw" style="background:var(--down)"></span>下跌</span>
-      <span><span class="sw" style="background:var(--accent)"></span>收盘线</span>
-      <span style="margin-left:auto;">区间套（大/小级别嵌套带）将于 P1-B 接入</span>
+      <span><span class="sw" style="background:#58a6ff55"></span>预测价位带（未来10个交易日）</span>
+      <span><span class="sw" style="background:var(--amber)"></span>Fibonacci/中枢价位</span>
     </div>
   </div>
-  <div class="foot">数据源：东方财富（主）＋ 腾讯 fqkline（A股/港股/美股交叉验证）· 门禁 G1-G6 · CI 独家写盘</div>
+  <div class="foot">数据源：东方财富 → 腾讯 → Yahoo 三源降级 · 门禁 G0-G7 · CI 独家写盘</div>
 
 <script>
 "use strict";
 const NS = "http://www.w3.org/2000/svg";
-const W = 1200, H = 640, PL = 16, PR = 78, PT = 36;
-const PRICE_TOP = PT, PRICE_BOT = 500, VOL_TOP = 524, VOL_BOT = 604, XL_Y = 626;
+const W = 1200, H = 700, PL = 16, PR = 78, PT = 36;
+const PRICE_TOP = PT, PRICE_BOT = 440, VOL_TOP = 456, VOL_BOT = 526;
+const OV_TOP = 548, OV_BOT = 616, XL_Y = 642;
 const PLOT_L = PL, PLOT_R = W - PR;
+const MIN_VIEW = 15, DEF_VIEW = 250;
 
-let DATA = null, CUR = "sh", RANGE = 0, TYPE = "candle";
+let DATA = null, CUR = "sh", RANGE = 250, TYPE = "candle", FCAST = true;
+let VIEW = null, PAN = null;
 const fmt = n => Number(n).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
 const el = id => document.getElementById(id);
 
@@ -76,6 +85,14 @@ function svgEl(tag, attrs) {
   const e = document.createElementNS(NS, tag);
   for (const k in attrs) e.setAttribute(k, attrs[k]);
   return e;
+}
+function curBars() {
+  const all = DATA.indices[CUR].klines;
+  return RANGE > 0 ? all.slice(-RANGE) : all;
+}
+function resetView() {
+  const bars = curBars();
+  VIEW = [Math.max(0, bars.length - DEF_VIEW), bars.length - 1];
 }
 
 function renderTabs() {
@@ -85,103 +102,143 @@ function renderTabs() {
     const b = document.createElement("button");
     b.className = "tab" + (key === CUR ? " active" : "");
     b.textContent = idx.market + "·" + idx.name;
-    b.onclick = () => { CUR = key; renderTabs(); render(); };
+    b.onclick = () => { CUR = key; resetView(); renderTabs(); render(); };
     box.appendChild(b);
   });
 }
 
 function renderMeta() {
-  const idx = DATA.indices[CUR];
-  const last = idx.klines[idx.klines.length - 1];
-  const prev = idx.klines[idx.klines.length - 2] || last;
-  const chg = (last[2] - prev[2]) / prev[2] * 100;
-  const up = chg >= 0;
+  const idx = DATA.indices[CUR], bars = idx.klines;
+  const last = bars[bars.length - 1], prev = bars[bars.length - 2] || last;
+  const chg = (last[2] - prev[2]) / prev[2] * 100, up = chg >= 0;
+  const fc = idx.forecast;
+  let fcHtml = "";
+  if (fc) {
+    const cov = window.__eval && window.__eval[CUR];
+    fcHtml = '<span>预测 <b style="color:' + (fc.direction === "up" ? "var(--up)" : "var(--down)") + '">' +
+      (fc.direction === "up" ? "↑ 向上笔" : "↓ 向下笔") + '</b> band <b>' + fmt(fc.band[0]) + " ~ " + fmt(fc.band[1]) + '</b>' +
+      (cov ? '（回测覆盖 <b>' + Math.round(cov.coverage * 100) + '%</b> / 带宽 ' + cov.mean_width_pct + '%）' : "") + '</span>';
+  }
   el("meta").innerHTML =
     '<span>最新 <b>' + last[0] + '</b> 收盘 <b>' + fmt(last[2]) + '</b></span>' +
     '<span>涨跌 <b style="color:' + (up ? "var(--up)" : "var(--down)") + '">' + (up ? "+" : "") + chg.toFixed(2) + '%</b></span>' +
-    '<span>样本 <b>' + idx.count + '</b> 根日K（' + idx.klines[0][0] + ' 起）</span>' +
-    '<span>市场时区 <b>' + idx.tz + '</b></span>' +
-    '<span>主源 <b>' + idx.source + '</b></span>';
+    '<span>数据源 <b>' + (idx.sources_alive || []).join("+") + '</b>（主 ' + idx.source + '）</span>' + fcHtml;
 }
 
 function render() {
   if (!DATA) return;
   renderMeta();
-  const all = DATA.indices[CUR].klines;
-  const bars = RANGE > 0 ? all.slice(-RANGE) : all;
-  const chart = el("chart"); chart.innerHTML = "";
-  const svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img" });
-  svg.setAttribute("aria-label", DATA.indices[CUR].name + "历史走势图");
-
+  const idx = DATA.indices[CUR];
+  const bars = curBars();
   const n = bars.length;
-  const slot = (PLOT_R - PLOT_L) / n;
+  if (!VIEW || VIEW[0] >= n) resetView();
+  let s = Math.max(0, Math.min(VIEW[0], n - 2)), e = Math.max(s + 1, Math.min(VIEW[1], n - 1));
+  VIEW = [s, e];
+
+  const fc = idx.forecast;
+  const showF = FCAST && fc && e === n - 1;
+  const horizon = showF ? fc.horizon : 0;
+  const slot = (PLOT_R - PLOT_L) / ((e - s + 1) + horizon);
+  const xC = i => PLOT_L + (i - s + 0.5) * slot;
+
   let hi = -Infinity, lo = Infinity, vmax = 0;
-  bars.forEach(b => { hi = Math.max(hi, b[3]); lo = Math.min(lo, b[4]); vmax = Math.max(vmax, b[5]); });
+  for (let i = s; i <= e; i++) { hi = Math.max(hi, bars[i][3]); lo = Math.min(lo, bars[i][4]); vmax = Math.max(vmax, bars[i][5]); }
+  if (showF) {
+    const fvals = [fc.band[0], fc.band[1], ...(fc.levels || []).map(l => l.price)];
+    hi = Math.max(hi, ...fvals); lo = Math.min(lo, ...fvals);
+  }
   const pad = (hi - lo) * 0.06 || hi * 0.01;
   hi += pad; lo -= pad;
   const yP = v => PRICE_BOT - (v - lo) / (hi - lo) * (PRICE_BOT - PRICE_TOP);
   const yV = v => VOL_BOT - (v / (vmax || 1)) * (VOL_BOT - VOL_TOP);
-  const xC = i => PLOT_L + slot * (i + 0.5);
 
-  // 网格 + 价格刻度
+  const svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, id: "chartsvg", role: "img" });
+  svg.setAttribute("aria-label", idx.name + "走势图（滚轮缩放/拖拽平移）");
+  const chart = el("chart"); chart.innerHTML = ""; chart.appendChild(svg);
+  const tip = el("tip");
+
   for (let g = 0; g <= 4; g++) {
     const v = lo + (hi - lo) * g / 4, y = yP(v);
     svg.appendChild(svgEl("line", { x1: PLOT_L, x2: PLOT_R, y1: y, y2: y, stroke: "#21262d", "stroke-width": 0.5 }));
     const t = svgEl("text", { x: PLOT_R + 6, y: y + 4, fill: "#8b949e", "font-size": 11 });
     t.textContent = fmt(v); svg.appendChild(t);
   }
-  // 日期刻度
-  const steps = Math.min(7, n);
-  for (let s = 0; s < steps; s++) {
-    const i = Math.round(s * (n - 1) / Math.max(steps - 1, 1));
+  const steps = Math.min(8, e - s + 1);
+  for (let q = 0; q < steps; q++) {
+    const i = Math.round(s + q * (e - s) / Math.max(steps - 1, 1));
     const t = svgEl("text", { x: xC(i), y: XL_Y, fill: "#8b949e", "font-size": 11, "text-anchor": "middle" });
-    t.textContent = bars[i][0].slice(5); svg.appendChild(t);
+    t.textContent = bars[i][0].slice(2); svg.appendChild(t);
     svg.appendChild(svgEl("line", { x1: xC(i), x2: xC(i), y1: PRICE_BOT, y2: PRICE_BOT + 4, stroke: "#30363d", "stroke-width": 0.5 }));
   }
-  // 成交量
-  bars.forEach((b, i) => {
+  for (let i = s; i <= e; i++)
     svg.appendChild(svgEl("rect", {
-      x: xC(i) - slot * 0.3, width: Math.max(slot * 0.6, 1),
-      y: yV(b[5]), height: VOL_BOT - yV(b[5]),
-      fill: b[2] >= b[1] ? "#e24b4a55" : "#2ea26b55"
+      x: xC(i) - Math.max(slot * 0.3, 0.5), width: Math.max(slot * 0.6, 1),
+      y: yV(bars[i][5]), height: VOL_BOT - yV(bars[i][5]),
+      fill: bars[i][2] >= bars[i][1] ? "#e24b4a55" : "#2ea26b55"
     }));
-  });
-  // K线 / 收盘线
-  if (TYPE === "candle") {
+
+  const useCandle = TYPE === "candle" && (e - s + 1) <= 380;
+  if (useCandle) {
     const bw = Math.max(slot * 0.6, 1);
-    bars.forEach((b, i) => {
-      const up = b[2] >= b[1], c = up ? "#e24b4a" : "#2ea26b";
-      const x = xC(i), yO = yP(b[1]), yC = yP(b[2]);
+    for (let i = s; i <= e; i++) {
+      const b = bars[i], upc = b[2] >= b[1], c = upc ? "#e24b4a" : "#2ea26b";
+      const x = xC(i), yO = yP(b[1]), yC2 = yP(b[2]);
       svg.appendChild(svgEl("line", { x1: x, x2: x, y1: yP(b[3]), y2: yP(b[4]), stroke: c, "stroke-width": 1 }));
-      svg.appendChild(svgEl("rect", {
-        x: x - bw / 2, width: bw,
-        y: Math.min(yO, yC), height: Math.max(Math.abs(yC - yO), 1),
-        fill: up ? "#0d1117" : c, stroke: c, "stroke-width": 1
-      }));
-    });
+      svg.appendChild(svgEl("rect", { x: x - bw / 2, width: bw, y: Math.min(yO, yC2), height: Math.max(Math.abs(yC2 - yO), 1), fill: upc ? "#0d1117" : c, stroke: c, "stroke-width": 1 }));
+    }
   } else {
-    const pts = bars.map((b, i) => xC(i).toFixed(1) + "," + yP(b[2]).toFixed(1)).join(" ");
-    svg.appendChild(svgEl("polyline", { points: pts, fill: "none", stroke: "#58a6ff", "stroke-width": 1.5, "stroke-linejoin": "round" }));
+    const pts = [];
+    for (let i = s; i <= e; i++) pts.push(xC(i).toFixed(1) + "," + yP(bars[i][2]).toFixed(1));
+    svg.appendChild(svgEl("polyline", { points: pts.join(" "), fill: "none", stroke: "#58a6ff", "stroke-width": 1.2, "stroke-linejoin": "round" }));
   }
 
-  // 十字光标 + 提示框
+  if (showF) {
+    const zx = xC(n - 1) + slot * 0.5, zr = PLOT_R;
+    svg.appendChild(svgEl("line", { x1: zx, x2: zx, y1: PRICE_TOP, y2: VOL_BOT, stroke: "#58a6ff", "stroke-width": 1, "stroke-dasharray": "4 3" }));
+    svg.appendChild(svgEl("rect", { x: zx, width: Math.max(zr - zx, 1), y: yP(fc.band[1]), height: Math.max(yP(fc.band[0]) - yP(fc.band[1]), 2), fill: "#58a6ff22", stroke: "#58a6ff88", "stroke-width": 1 }));
+    (fc.levels || []).forEach(l => {
+      const y = yP(l.price);
+      if (y < PRICE_TOP || y > PRICE_BOT) return;
+      svg.appendChild(svgEl("line", { x1: zx, x2: zr, y1: y, y2: y, stroke: "#d29922", "stroke-width": 0.8, "stroke-dasharray": "3 3" }));
+      const t = svgEl("text", { x: zx + 4, y: y - 3, fill: "#d29922", "font-size": 10 });
+      t.textContent = l.label + " " + fmt(l.price); svg.appendChild(t);
+    });
+    const upArr = fc.direction === "up";
+    const ay = upArr ? yP(fc.band[1]) + 10 : yP(fc.band[0]) - 10;
+    const cx = (zx + zr) / 2;
+    svg.appendChild(svgEl("path", {
+      d: upArr ? "M" + cx + " " + ay + " L" + (cx - 8) + " " + (ay + 11) + " L" + (cx + 8) + " " + (ay + 11) + " Z"
+               : "M" + cx + " " + ay + " L" + (cx - 8) + " " + (ay - 11) + " L" + (cx + 8) + " " + (ay - 11) + " Z",
+      fill: upArr ? "#e24b4a" : "#2ea26b"
+    }));
+    const ft = svgEl("text", { x: cx, y: upArr ? ay + 24 : ay - 20, fill: "#8b949e", "font-size": 11, "text-anchor": "middle" });
+    ft.textContent = "未来 " + fc.horizon + " 交易日"; svg.appendChild(ft);
+  }
+
   const xhair = svgEl("line", { x1: 0, x2: 0, y1: PRICE_TOP, y2: VOL_BOT, stroke: "#58a6ff", "stroke-width": 0.5, "stroke-dasharray": "3 3", visibility: "hidden" });
   svg.appendChild(xhair);
-  const wrap = el("chartwrap"), tip = el("tip");
+
+  const inOverview = evY => {
+    const r = svg.getBoundingClientRect();
+    const y = (evY - r.top) / r.height * H;
+    return y >= OV_TOP - 14 && y <= OV_BOT + 10;
+  };
+
   svg.addEventListener("mousemove", ev => {
+    if (PAN) return;
     const r = svg.getBoundingClientRect();
     const px = (ev.clientX - r.left) / r.width * W;
-    const i = Math.max(0, Math.min(n - 1, Math.floor((px - PLOT_L) / slot)));
-    const b = bars[i];
+    if (inOverview(ev.clientY)) { xhair.setAttribute("visibility", "hidden"); tip.style.display = "none"; return; }
+    const i = Math.round(s + (px - PLOT_L) / slot - 0.5);
+    if (i < s || i > e || px < PLOT_L) { xhair.setAttribute("visibility", "hidden"); tip.style.display = "none"; return; }
     xhair.setAttribute("x1", xC(i)); xhair.setAttribute("x2", xC(i));
     xhair.setAttribute("visibility", "visible");
-    const prev = bars[i - 1] || b;
-    const chg = (b[2] - prev[2]) / prev[2] * 100;
+    const b = bars[i], pv = bars[i - 1] || b;
+    const c2 = (b[2] - pv[2]) / pv[2] * 100;
     tip.style.display = "block";
-    tip.innerHTML = "<b>" + b[0] + "</b><br>开 " + fmt(b[1]) + "　收 " + fmt(b[2]) +
-      "<br>高 " + fmt(b[3]) + "　低 " + fmt(b[4]) +
-      "<br>量 " + fmt(b[5]) + "　<span style='color:" + (chg >= 0 ? "var(--up)" : "var(--down)") + "'>" + (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%</span>";
-    const wr = wrap.getBoundingClientRect();
+    tip.innerHTML = "<b>" + b[0] + "</b><br>开 " + fmt(b[1]) + "　收 " + fmt(b[2]) + "<br>高 " + fmt(b[3]) + "　低 " + fmt(b[4]) +
+      "<br>量 " + fmt(b[5]) + "　<span style='color:" + (c2 >= 0 ? "var(--up)" : "var(--down)") + "'>" + (c2 >= 0 ? "+" : "") + c2.toFixed(2) + "%</span>";
+    const wr = el("chartwrap").getBoundingClientRect();
     let tx = ev.clientX - wr.left + 14, ty = ev.clientY - wr.top + 10;
     if (tx + 170 > wr.width) tx -= 190;
     if (ty + 110 > wr.height) ty -= 120;
@@ -189,26 +246,70 @@ function render() {
   });
   svg.addEventListener("mouseleave", () => { xhair.setAttribute("visibility", "hidden"); tip.style.display = "none"; });
 
-  chart.appendChild(svg);
+  svg.addEventListener("wheel", ev => {
+    ev.preventDefault();
+    const r = svg.getBoundingClientRect();
+    const px = (ev.clientX - r.left) / r.width * W;
+    const frac = Math.max(0, Math.min(1, (px - PLOT_L) / (PLOT_R - PLOT_L)));
+    const len = VIEW[1] - VIEW[0] + 1;
+    const nl = Math.max(MIN_VIEW, Math.min(len, Math.round(len * (ev.deltaY > 0 ? 1.25 : 0.8))));
+    const anchor = VIEW[0] + frac * len;
+    let ns = Math.round(anchor - frac * nl), ne = ns + nl - 1;
+    if (ns < 0) { ns = 0; ne = nl - 1; }
+    if (ne >= n) { ne = n - 1; ns = Math.max(0, ne - nl + 1); }
+    VIEW = [ns, ne]; render();
+  }, { passive: false });
+
+  svg.addEventListener("pointerdown", ev => {
+    if (ev.button !== 0 || !inOverview(ev.clientY)) return;
+    PAN = { view: VIEW.slice() };
+    svg.classList.add("panning");
+    svg.setPointerCapture(ev.pointerId);
+    const bars2 = curBars(), nn = bars2.length;
+    const r = svg.getBoundingClientRect();
+    const px = (ev.clientX - r.left) / r.width * W;
+    const frac = Math.max(0, Math.min(1, (px - PLOT_L) / (PLOT_R - PLOT_L)));
+    const len = VIEW[1] - VIEW[0] + 1;
+    const c = Math.round(frac * nn);
+    const ns = Math.max(0, Math.min(nn - len, c - Math.round(len / 2)));
+    VIEW = [ns, ns + len - 1]; render();
+  });
+  svg.addEventListener("pointerup", () => { PAN = null; svg.classList.remove("panning"); });
+  svg.addEventListener("pointercancel", () => { PAN = null; svg.classList.remove("panning"); });
+  svg.addEventListener("dblclick", () => { resetView(); render(); });
+
+  const closes = bars.map(b => b[2]);
+  const ovHi = Math.max(...closes), ovLo = Math.min(...closes);
+  const ovY = v => OV_BOT - (v - ovLo) / (ovHi - ovLo || 1) * (OV_BOT - OV_TOP);
+  const ovW = PLOT_R - PLOT_L, ovS = ovW / n;
+  svg.appendChild(svgEl("line", { x1: PLOT_L, x2: PLOT_R, y1: OV_TOP - 8, y2: OV_TOP - 8, stroke: "#30363d", "stroke-width": 0.5 }));
+  const ovPts = bars.map((b, i) => (PLOT_L + (i + 0.5) * ovS).toFixed(1) + "," + ovY(b[2]).toFixed(1)).join(" ");
+  svg.appendChild(svgEl("polyline", { points: ovPts, fill: "none", stroke: "#388bfd66", "stroke-width": 1 }));
+  const wx1 = PLOT_L + s * ovS, wx2 = PLOT_L + (e + 1) * ovS;
+  svg.appendChild(svgEl("rect", { x: wx1, width: Math.max(wx2 - wx1, 2), y: OV_TOP, height: OV_BOT - OV_TOP, fill: "#58a6ff18", stroke: "#58a6ff", "stroke-width": 1 }));
 }
+
+fetch("data/indices.json").then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+  .then(d => {
+    DATA = d;
+    el("gen").textContent = "数据生成于 " + d.generated_at.replace("T", " ") + " · 预测方法: " +
+      (d.forecast_meta ? d.forecast_meta.method : "未启用") + " · " + Object.keys(d.indices).length + " 指数";
+    return fetch("data/forecast_eval.json").then(r => r.ok ? r.json() : null).then(ev => { window.__eval = ev; });
+  })
+  .then(() => { renderTabs(); resetView(); render(); })
+  .catch(e => { el("chart").innerHTML = '<div class="err">数据加载失败: ' + e.message + '</div>'; });
 
 document.querySelectorAll(".chip[data-range]").forEach(b => b.onclick = () => {
   document.querySelectorAll(".chip[data-range]").forEach(x => x.classList.remove("active"));
-  b.classList.add("active"); RANGE = +b.dataset.range; render();
+  b.classList.add("active"); RANGE = +b.dataset.range; resetView(); render();
 });
 document.querySelectorAll(".chip[data-type]").forEach(b => b.onclick = () => {
   document.querySelectorAll(".chip[data-type]").forEach(x => x.classList.remove("active"));
   b.classList.add("active"); TYPE = b.dataset.type; render();
 });
-
-fetch("data/indices.json").then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-  .then(d => {
-    DATA = d;
-    el("gen").textContent = "数据生成于 " + d.generated_at.replace("T", " ") + " · 门禁 G1-G6 全绿 · " +
-      Object.keys(d.indices).length + " 指数";
-    renderTabs(); render();
-  })
-  .catch(e => { el("chart").innerHTML = '<div class="err">数据加载失败: ' + e.message + ' — 请确认 data/indices.json 已由 CI 生成</div>'; });
+document.querySelectorAll(".chip[data-layer]").forEach(b => b.onclick = () => {
+  b.classList.toggle("on"); FCAST = b.classList.contains("on"); render();
+});
 </script>
 </body>
 </html>
