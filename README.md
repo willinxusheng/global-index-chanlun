@@ -49,9 +49,10 @@ klines 元素：`[date, open, close, high, low, volume]`，默认 550 根日 K�
 ## 架构纪律
 
 - GitHub 云端 CI 独家写 `data/`，本地只读验证
-- 调度：cron-job.org 外部触发 `workflow_dispatch`（UTC 07:35 schedule 仅兜底）
+- 调度与其他项目一致：cron-job.org 外部触发 `workflow_dispatch`（daily 16:00 起 30min × 12 + 23:35 watchdog）；schedule（北京 18:35）仅兜底
 - 禁 force push，只走 fast-forward
 - 历史走势使用 SVG 矢量图，不依赖外部图表库
+- 时区口径：美股交易日截止北京时间次日 04:00/05:00（冬令时），当天更新中美股为盘中快照，次日白天定格完整收盘 bar，前端时间戳如实标注
 
 ## 本地验证
 

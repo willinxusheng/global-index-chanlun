@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "35 7 * * 1-5"  # UTC 07:35 = 北京 15:35, 仅作 cron-job.org 的兜底备份
+    - cron: "35 10 * * 1-5"  # UTC 10:35 = 北京 18:35, 与其他项目同步的每日主扫兜底; 主调度走 cron-job.org 外部 workflow_dispatch
 
 permissions:
   contents: write
