@@ -26,7 +26,7 @@ jobs:
           python-version: "3.12"
 
       - name: Clean stale diagnostics
-        run: rm -f data/fetch_error.txt data/predict_error.txt
+        run: rm -f data/fetch_error.txt data/predict_error.txt data/nested_error.txt data/resonance_error.txt
 
       - name: Fetch 6 indices (gates G0-G6)
         run: python scripts/fetch_indices.py
@@ -41,21 +41,41 @@ jobs:
           if [ $code -ne 0 ] && [ ! -f data/predict_error.txt ]; then cp /tmp/predict.log data/predict_error.txt; fi
           exit $code
 
+      - name: Nested intervals W⊃D (gate G8)
+        shell: bash
+        run: |
+          set +e
+          python scripts/nested.py > /tmp/nested.log 2>&1
+          code=$?
+          tail -30 /tmp/nested.log
+          if [ $code -ne 0 ] && [ ! -f data/nested_error.txt ]; then cp /tmp/nested.log data/nested_error.txt; fi
+          exit $code
+
+      - name: Resonance layer (gate G9)
+        shell: bash
+        run: |
+          set +e
+          python scripts/resonance.py > /tmp/resonance.log 2>&1
+          code=$?
+          tail -30 /tmp/resonance.log
+          if [ $code -ne 0 ] && [ ! -f data/resonance_error.txt ]; then cp /tmp/resonance.log data/resonance_error.txt; fi
+          exit $code
+
       - name: Commit fetch diagnostics on failure
         if: failure()
         run: |
           git config user.name "gic-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for f in data/fetch_error.txt data/predict_error.txt; do [ -f "$f" ] && git add -f "$f"; done
-          git diff --cached --quiet || git commit -m "ci: fetch/predict diagnostics [skip ci]"
+          for f in data/fetch_error.txt data/predict_error.txt data/nested_error.txt data/resonance_error.txt; do [ -f "$f" ] && git add -f "$f"; done
+          git diff --cached --quiet || git commit -m "ci: diagnostics [skip ci]"
           git push
 
       - name: Commit data (CI exclusive write)
         run: |
           git config user.name "gic-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f data/indices.json data/forecast_eval.json
-          git diff --cached --quiet || git commit -m "ci: refresh indices.json"
+          git add -f data/indices.json data/forecast_eval.json data/nested_eval.json data/resonance.json
+          git diff --cached --quiet || git commit -m "ci: refresh data"
           git push
 
       - name: Enable & configure GitHub Pages

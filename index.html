@@ -33,10 +33,19 @@
   .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
   .foot { color: var(--muted); font-size: 12px; margin-top: 14px; }
   .err { color: #f0883e; padding: 20px 0; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 500; margin-left: 4px; }
+  .badge.b3 { background: #2ea26b22; color: #3fd08c; border: 1px solid #2ea26b66; }
+  .badge.b2 { background: #d2992222; color: #e3b341; border: 1px solid #d2992266; }
+  .badge.b1 { background: #e24b4a22; color: #f87171; border: 1px solid #e24b4a66; }
+  #resonance { margin-top: 14px; }
+  #resonance table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  #resonance th, #resonance td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+  #resonance th { color: var(--muted); font-weight: 500; }
+  .res-active { display: inline-block; padding: 3px 10px; border-radius: 8px; margin: 2px 6px 2px 0; font-size: 12px; border: 1px solid var(--border); }
 </style>
 </head>
 <body>
-  <h1>全球指数缠论雷达 <span style="color:var(--muted);font-size:13px;">P1-B 缠论笔+Fibonacci 预测 v0</span></h1>
+  <h1>全球指数缠论雷达 <span style="color:var(--muted);font-size:13px;">P1-B2 缠论区间套 + 全球共振 v1</span></h1>
   <div class="sub" id="gen"></div>
   <div class="tabs" id="tabs"></div>
   <div class="panel">
@@ -52,6 +61,7 @@
       <button class="chip" data-type="line">收盘线</button>
       <span style="color:var(--muted);font-size:12px;margin-left:12px;">图层</span>
       <button class="chip on" data-layer="forecast">预测区间</button>
+      <button class="chip on" data-layer="nested">区间套</button>
       <span style="color:var(--muted);font-size:12px;margin-left:auto;">滚轮缩放 · 拖拽平移 · 双击复位 · 底部总览条可快速跳转</span>
     </div>
     <div id="chartwrap">
@@ -62,10 +72,22 @@
       <span><span class="sw" style="background:var(--up)"></span>上涨</span>
       <span><span class="sw" style="background:var(--down)"></span>下跌</span>
       <span><span class="sw" style="background:#58a6ff55"></span>预测价位带（未来10个交易日）</span>
+      <span><span class="sw" style="background:#bc8cff44"></span>区间套·周线带</span>
+      <span><span class="sw" style="background:#bc8cff88"></span>区间套·日线带（嵌套收窄）</span>
       <span><span class="sw" style="background:var(--amber)"></span>Fibonacci/中枢价位</span>
     </div>
   </div>
-  <div class="foot">数据源：东方财富 → 腾讯 → Yahoo 三源降级 · 门禁 G0-G7 · CI 独家写盘</div>
+  <div class="panel" id="resonance" style="display:none;">
+    <div style="font-size:13px;font-weight:500;margin-bottom:6px;">🌍 全球共振层
+      <span id="res_stats" style="color:var(--muted);font-size:12px;font-weight:400;"></span>
+    </div>
+    <div id="res_active" style="margin-bottom:8px;"></div>
+    <div id="res_table"></div>
+    <div style="color:var(--muted);font-size:11px;margin-top:8px;">
+      口径：zigzag(≥3%) 客观转折 · 同向 ±3 自然日聚类 · ≥3 市场为共振簇 · 转折点确认存在滞后（需 ≥3% 反向摆动确认），统计属性非实时交易信号 · 自然日对齐防交易日历假共振
+    </div>
+  </div>
+  <div class="foot">数据源：东方财富 → 腾讯 → Yahoo 三源降级 · 门禁 G0-G9 · CI 独家写盘</div>
 
 <script>
 "use strict";
@@ -76,7 +98,7 @@ const OV_TOP = 548, OV_BOT = 616, XL_Y = 642;
 const PLOT_L = PL, PLOT_R = W - PR;
 const MIN_VIEW = 15, DEF_VIEW = 250;
 
-let DATA = null, CUR = "sh", RANGE = 250, TYPE = "candle", FCAST = true;
+let DATA = null, CUR = "sh", RANGE = 250, TYPE = "candle", FCAST = true, NESTED = true;
 let VIEW = null, PAN = null;
 const fmt = n => Number(n).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
 const el = id => document.getElementById(id);
@@ -120,10 +142,20 @@ function renderMeta() {
       (cov ? '（回测覆盖·第10日终值 <b>' + Math.round(cov.coverage * 100) + '%</b> / 带宽 ' + cov.mean_width_pct + '%' +
         (cov.ensemble_dir_hit != null ? ' / 方向次日同向 ' + Math.round(cov.ensemble_dir_hit * 100) + '%' : "") + '）' : "") + '</span>';
   }
+  const ns = idx.nested;
+  let nsHtml = "";
+  if (ns) {
+    const lv = ns.level === "D"
+      ? 'W带 <b>' + fmt(ns.l1_band[0]) + '~' + fmt(ns.l1_band[1]) + '</b>(±' + ns.l1_window + '日) ⊃ <b style="color:#bc8cff">D带 ' + fmt(ns.band[0]) + '~' + fmt(ns.band[1]) + '</b>(±' + ns.window_days + '日)'
+      : 'W带 <b style="color:#bc8cff">' + fmt(ns.band[0]) + '~' + fmt(ns.band[1]) + '</b>(±' + ns.window_days + '日，日线回调段未出现)';
+    nsHtml = '<span>区间套 ' + lv + ' 置信 ' + Math.round(ns.confidence * 100) + '%</span>';
+  }
+  const srcN = (idx.sources_alive || []).length;
+  const srcCls = srcN >= 3 ? "b3" : (srcN === 2 ? "b2" : "b1");
   el("meta").innerHTML =
     '<span>最新 <b>' + last[0] + '</b> 收盘 <b>' + fmt(last[2]) + '</b></span>' +
     '<span>涨跌 <b style="color:' + (up ? "var(--up)" : "var(--down)") + '">' + (up ? "+" : "") + chg.toFixed(2) + '%</b></span>' +
-    '<span>数据源 <b>' + (idx.sources_alive || []).join("+") + '</b>（主 ' + idx.source + '）</span>' + fcHtml;
+    '<span>数据源 <span class="badge ' + srcCls + '">' + srcN + '源</span> <b>' + (idx.sources_alive || []).join("+") + '</b>（主 ' + idx.source + '）</span>' + fcHtml + nsHtml;
 }
 
 function render() {
@@ -138,6 +170,8 @@ function render() {
 
   const fc = idx.forecast;
   const showF = FCAST && fc && e === n - 1;
+  const nsCur = idx.nested;
+  const showN = NESTED && nsCur && e === n - 1;
   const horizon = showF ? fc.horizon : 0;
   const slot = (PLOT_R - PLOT_L) / ((e - s + 1) + horizon);
   const xC = i => PLOT_L + (i - s + 0.5) * slot;
@@ -147,6 +181,10 @@ function render() {
   if (showF) {
     const fvals = [fc.band[0], fc.band[1], ...(fc.levels || []).map(l => l.price)];
     hi = Math.max(hi, ...fvals); lo = Math.min(lo, ...fvals);
+  }
+  if (showN) {
+    const nvals = [nsCur.band[0], nsCur.band[1], ...(nsCur.l1_band || [])];
+    hi = Math.max(hi, ...nvals); lo = Math.min(lo, ...nvals);
   }
   const pad = (hi - lo) * 0.06 || hi * 0.01;
   hi += pad; lo -= pad;
@@ -214,6 +252,19 @@ function render() {
     }));
     const ft = svgEl("text", { x: cx, y: upArr ? ay + 24 : ay - 20, fill: "#8b949e", "font-size": 11, "text-anchor": "middle" });
     ft.textContent = "未来 " + fc.horizon + " 交易日"; svg.appendChild(ft);
+  }
+
+  if (showN) {
+    const zx = xC(n - 1) + slot * 0.5, zr = PLOT_R;
+    const l1b = nsCur.level === "D" ? nsCur.l1_band : nsCur.band;
+    svg.appendChild(svgEl("rect", { x: zx, width: Math.max(zr - zx, 1), y: yP(l1b[1]), height: Math.max(yP(l1b[0]) - yP(l1b[1]), 2), fill: "#bc8cff1f", stroke: "#bc8cff55", "stroke-width": 1 }));
+    const nt1 = svgEl("text", { x: zx + 4, y: yP(l1b[1]) - 3, fill: "#bc8cff", "font-size": 10 });
+    nt1.textContent = "周线带"; svg.appendChild(nt1);
+    if (nsCur.level === "D") {
+      svg.appendChild(svgEl("rect", { x: zx, width: Math.max(zr - zx, 1), y: yP(nsCur.band[1]), height: Math.max(yP(nsCur.band[0]) - yP(nsCur.band[1]), 2), fill: "#bc8cff40", stroke: "#bc8cff", "stroke-width": 1 }));
+      const nt2 = svgEl("text", { x: zx + 4, y: yP(nsCur.band[0]) + 12, fill: "#d2a8ff", "font-size": 10 });
+      nt2.textContent = "日线带 ±" + nsCur.window_days + "日"; svg.appendChild(nt2);
+    }
   }
 
   const xhair = svgEl("line", { x1: 0, x2: 0, y1: PRICE_TOP, y2: VOL_BOT, stroke: "#58a6ff", "stroke-width": 0.5, "stroke-dasharray": "3 3", visibility: "hidden" });
@@ -290,12 +341,37 @@ function render() {
   svg.appendChild(svgEl("rect", { x: wx1, width: Math.max(wx2 - wx1, 2), y: OV_TOP, height: OV_BOT - OV_TOP, fill: "#58a6ff18", stroke: "#58a6ff", "stroke-width": 1 }));
 }
 
+function renderResonance(res) {
+  if (!res || !res.stats) return;
+  el("resonance").style.display = "";
+  const st = res.stats;
+  el("res_stats").textContent = "总簇 " + res.n_clusters + " · 共振簇 " + res.n_resonance +
+    " · 顶部反转命中 " + Math.round(st.top.hit_rate * 100) + "%（孤立基线 " + Math.round(st.top.isolated_hit_rate * 100) + "%）· 底部 " +
+    Math.round(st.bottom.hit_rate * 100) + "%（基线 " + Math.round(st.bottom.isolated_hit_rate * 100) + "%）";
+  const act = res.active || [];
+  el("res_active").innerHTML = act.length
+    ? "当前活跃: " + act.map(a => '<span class="res-active" style="color:' + (a.type === "H" ? "var(--down)" : "var(--up)") + '">' +
+        (a.type === "H" ? "▼ 顶部" : "▲ 底部") + "共振 " + a.markets.join("+") + " (" + a.t1 + ")</span>").join("")
+    : '<span style="color:var(--muted);font-size:12px;">当前无活跃共振窗口</span>';
+  const rows = res.events.slice().reverse().map(a =>
+    "<tr><td>" + a.t0 + (a.t1 !== a.t0 ? "~" + a.t1 : "") + "</td>" +
+    "<td style='color:" + (a.type === "H" ? "var(--down)" : "var(--up)") + "'>" + (a.type === "H" ? "顶部" : "底部") + "</td>" +
+    "<td>" + a.size + " 市场</td><td>" + a.markets.join("+") + "</td>" +
+    "<td>" + (a.fwd_mean != null ? (a.fwd_mean > 0 ? "+" : "") + a.fwd_mean + "%" : "—") + "</td></tr>").join("");
+  el("res_table").innerHTML =
+    "<table><thead><tr><th>时间窗</th><th>类型</th><th>规模</th><th>市场</th><th>前瞻10日均值</th></tr></thead><tbody>" +
+    rows + "</tbody></table>";
+}
+
 fetch("data/indices.json").then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
   .then(d => {
     DATA = d;
     el("gen").textContent = "数据生成于 " + d.generated_at.replace("T", " ") + " · 预测方法: " +
       (d.forecast_meta ? d.forecast_meta.method : "未启用") + " · " + Object.keys(d.indices).length + " 指数";
-    return fetch("data/forecast_eval.json").then(r => r.ok ? r.json() : null).then(ev => { window.__eval = ev; });
+    return Promise.all([
+      fetch("data/forecast_eval.json").then(r => r.ok ? r.json() : null).then(ev => { window.__eval = ev; }),
+      fetch("data/resonance.json").then(r => r.ok ? r.json() : null).then(renderResonance).catch(() => {})
+    ]);
   })
   .then(() => { renderTabs(); resetView(); render(); })
   .catch(e => { el("chart").innerHTML = '<div class="err">数据加载失败: ' + e.message + '</div>'; });
@@ -309,7 +385,11 @@ document.querySelectorAll(".chip[data-type]").forEach(b => b.onclick = () => {
   b.classList.add("active"); TYPE = b.dataset.type; render();
 });
 document.querySelectorAll(".chip[data-layer]").forEach(b => b.onclick = () => {
-  b.classList.toggle("on"); FCAST = b.classList.contains("on"); render();
+  b.classList.toggle("on");
+  const on = b.classList.contains("on");
+  if (b.dataset.layer === "forecast") FCAST = on;
+  if (b.dataset.layer === "nested") NESTED = on;
+  render();
 });
 </script>
 </body>

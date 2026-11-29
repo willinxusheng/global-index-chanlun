@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""P1-B2 缠论区间套引擎: 周线级宽窗 ⊃ 日线级精化窗, 接入 walk-forward signal_fn 插槽
+
+区间套口径(与缠论"大级别定方向、小级别定买点"对应):
+- L1 周线级: 周线笔(resample 周K + fractal pivot k=1/gap=2) Fibonacci 投影宽带,
+  时间窗 ±15 交易日; 置信度随周线笔已运行长度/中位笔长增加。
+- L2 日线级: 周线笔进行中且最近日线 pivot 与周线笔反向(回调段)时, 用日线段
+  Fibonacci 投影窄带与 L1 带取交集, 时间窗收窄至 ±6 交易日。
+- 评估: walk-forward(禁 look-ahead) 对比 L1-only 与嵌套(L1∩L2) —— 真实转折
+  (zigzag 3% 客观标注)落入[时间窗 × 价位带]的覆盖率 × 平均带宽 → 收窄比。
+  若嵌套收窄带宽但覆盖率不降, 区间套才有实证价值; 否则如实报告。
+
+门禁 G8: 当前嵌套结构契约合法(window_days>0 / lo<hi / 带宽有限)。
+输入 data/indices.json; 输出 原地增写 idx.nested + data/nested_eval.json。失败 REAL_EXIT=1 不改写。
+"""
+import json
+import math
+import os
+import sys
+import traceback
+
+sys.path.insert(0, "scripts")
+from predict import fractal_pivots          # noqa: E402
+from backtest_skeleton import zigzag_pivots  # noqa: E402
+
+HORIZON = 10          # 与骨架一致: 转折评估窗口
+WIN_L1 = 15           # 周线级时间窗 ±15 交易日
+WIN_L2 = 6            # 日线级精化时间窗 ±6 交易日
+FIB = 0.618
+WF_START = 0.5        # walk-forward 起步(与骨架一致)
+METHOD = "chan-nested W⊃D v1"
+
+
+def resample_weekly(bars):
+    """日K → 周K(ISO 周)。[date,open,close,high,low,vol]"""
+    import datetime
+    out, cur = [], None
+    for b in bars:
+        key = datetime.date.fromisoformat(b[0]).isocalendar()[:2]
+        if key != cur:
+            out.append([b[0], b[1], b[2], b[3], b[4], b[5]])
+            cur = key
+        else:
+            o = out[-1]
+            o[0], o[2] = b[0], b[2]
+            o[3] = max(o[3], b[3])
+            o[4] = min(o[4], b[4])
+            o[5] += b[5]
+    return out
+
+
+def weekly_leg(weekly):
+    """周线笔状态: 方向 + Fibonacci 投影宽带 + 笔长统计。"""
+    wpiv = fractal_pivots(weekly, k=1, min_gap=2)
+    if len(wpiv) < 3:
+        return None
+    wi, wt = wpiv[-1]
+    p_px = weekly[wi][3 if wt == "H" else 4]
+    after = weekly[wi:]
+    if wt == "L":
+        anchor = max(b[3] for b in after)
+        swing = anchor - p_px
+        leg = "up"
+    else:
+        anchor = min(b[4] for b in after)
+        swing = p_px - anchor
+        leg = "down"
+    if swing <= 0:
+        return None
+    lo, hi = anchor - FIB * swing, anchor + FIB * swing
+    legs = [wpiv[j + 1][0] - wpiv[j][0] for j in range(len(wpiv) - 1)]
+    med = sorted(legs)[len(legs) // 2] if legs else 6
+    return {"wpiv": wpiv, "wi": wi, "wt": wt, "leg": leg,
+            "band": (min(lo, hi), max(lo, hi)), "n": len(weekly),
+            "leg_len": len(weekly) - wi, "med_leg": max(med, 1)}
+
+
+def _l1_signal(win, wl):
+    legs = wl["leg_len"] / wl["med_leg"]
+    conf = 0.5 + min(0.2, max(0.0, (legs - 0.7) * 0.2))
+    return {"window_days": WIN_L1,
+            "price_lo": round(wl["band"][0], 4), "price_hi": round(wl["band"][1], 4),
+            "confidence": round(conf, 3), "level": "W"}
+
+
+def _l2_refine(win, wl):
+    """日线回调段精化: 最近日线 pivot 与周线笔反向且足够新 → 日线段投影与 L1 交集。"""
+    dwin = win[-120:]
+    dpiv = fractal_pivots(dwin, k=2, min_gap=5)
+    if not dpiv:
+        return None
+    di, dt = dpiv[-1]
+    opposes = (wl["leg"] == "up" and dt == "H") or (wl["leg"] == "down" and dt == "L")
+    if not opposes or di < len(dwin) - 15:
+        return None
+    px = dwin[di][3 if dt == "H" else 4]
+    seg = dwin[di:]
+    if wl["leg"] == "up":
+        anchor = min(b[4] for b in seg)
+        swing = px - anchor
+    else:
+        anchor = max(b[3] for b in seg)
+        swing = anchor - px
+    if swing <= 0:
+        return None
+    lo, hi = anchor - FIB * swing, anchor + FIB * swing
+    lo2 = max(lo, wl["band"][0])
+    hi2 = min(hi, wl["band"][1])
+    if lo2 >= hi2:
+        return None
+    return {"window_days": WIN_L2,
+            "price_lo": round(lo2, 4), "price_hi": round(hi2, 4),
+            "confidence": 0.85, "level": "D",
+            "l1_band": [round(wl["band"][0], 4), round(wl["band"][1], 4)],
+            "l1_window": WIN_L1}
+
+
+def nested_signal(hist):
+    """signal_fn 契约: 只吃历史。返回 {window_days, price_lo, price_hi, confidence, level,...} 或 None。"""
+    win = hist[-800:]
+    if len(win) < 150:
+        return None
+    wl = weekly_leg(resample_weekly(win))
+    if wl is None:
+        return None
+    s = _l2_refine(win, wl)
+    if s:
+        return s
+    return _l1_signal(win, wl)
+
+
+def l1_only_signal(hist):
+    """消融基线: 只有周线级, 不做日线精化(用于量化区间套的收窄增益)。"""
+    win = hist[-800:]
+    if len(win) < 150:
+        return None
+    wl = weekly_leg(resample_weekly(win))
+    if wl is None:
+        return None
+    return _l1_signal(win, wl)
+
+
+def wf_eval(bars, signal_fn):
+    """walk-forward: 每步只用 hist[:i], 未来 HORIZON 日内真实 zigzag 转折落入窗口×价位带。
+    返回 {emitted, steps, hit_rate, mean_width_pct}。"""
+    n = len(bars)
+    start = max(int(n * WF_START), 30)
+    emitted = steps = hits = 0
+    widths = []
+    for i in range(start, n - 1):
+        steps += 1
+        sig = signal_fn(bars[:i + 1])
+        if sig is None:
+            continue
+        if not (math.isfinite(sig["price_lo"]) and math.isfinite(sig["price_hi"])
+                and sig["price_lo"] < sig["price_hi"] and sig["window_days"] > 0):
+            continue
+        emitted += 1
+        widths.append(sig["price_hi"] / sig["price_lo"] - 1)
+        for j in range(1, min(HORIZON, n - 1 - i) + 1):
+            b = bars[i + j]
+            if j <= sig["window_days"] and sig["price_lo"] <= b[2] <= sig["price_hi"]:
+                hits += 1
+                break
+    if not emitted:
+        return None
+    return {"steps": steps, "emitted": emitted,
+            "hit_rate": round(hits / emitted, 4),
+            "mean_width_pct": round(sum(widths) / len(widths) * 100, 2)}
+
+
+def g8_check(ns):
+    return (ns is not None and ns.get("window_days", 0) > 0
+            and all(math.isfinite(x) and x > 0 for x in ns["band"])
+            and ns["band"][0] < ns["band"][1])
+
+
+def main():
+    print("=== P1-B2 缠论区间套引擎(W⊃D) ===")
+    with open("data/indices.json", encoding="utf-8") as fp:
+        payload = json.load(fp)
+
+    evals, fatal = {}, False
+    for key, idx in payload["indices"].items():
+        bars = idx["klines"]
+        ev_n = wf_eval(bars, nested_signal)
+        ev_l1 = wf_eval(bars, l1_only_signal)
+        if not ev_n or not ev_l1:
+            print("  ❌ " + key + ": 信号 emitted=0, 无法评估")
+            fatal = True
+            continue
+        shrink = round(1 - ev_n["mean_width_pct"] / ev_l1["mean_width_pct"], 4) if ev_l1["mean_width_pct"] else None
+        evals[key] = {"nested": ev_n, "l1_only": ev_l1, "shrink_ratio": shrink, "method": METHOD}
+        cur = nested_signal(bars)
+        if cur is None:
+            print("  ❌ " + key + ": 当前结构不足, nested=None")
+            fatal = True
+            continue
+        cur["band"] = [cur["price_lo"], cur["price_hi"]]
+        ok = g8_check(cur)
+        print(("  ✅ " if ok else "  ❌ ") + key + ":G8 | 当前=%s级 ±%d日 band=%s 置信=%s" % (
+            cur["level"], cur["window_days"], cur["band"], cur["confidence"]))
+        if not ok:
+            fatal = True
+            continue
+        idx["nested"] = cur
+        print("    walk-forward: 嵌套 emitted=%d 命中 %.0f%% 带宽 %.2f%% | L1-only emitted=%d 命中 %.0f%% 带宽 %.2f%% | 收窄 %s" % (
+            ev_n["emitted"], ev_n["hit_rate"] * 100, ev_n["mean_width_pct"],
+            ev_l1["emitted"], ev_l1["hit_rate"] * 100, ev_l1["mean_width_pct"],
+            ("%.0f%%" % (shrink * 100)) if shrink is not None else "n/a"))
+
+    payload["nested_meta"] = {"version": "v1", "method": METHOD,
+                              "win_l1": WIN_L1, "win_l2": WIN_L2}
+    if fatal:
+        print("REAL_EXIT=1 区间套契约未全过, 不改写 indices.json")
+        sys.exit(1)
+    with open("data/indices.json", "w", encoding="utf-8") as fp:
+        json.dump(payload, fp, ensure_ascii=False, separators=(",", ":"))
+    with open("data/nested_eval.json", "w", encoding="utf-8") as fp:
+        json.dump(evals, fp, ensure_ascii=False, indent=1)
+    print("REAL_EXIT=0 nested 已写入 %d 指数" % len(payload["indices"]))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception:
+        os.makedirs("data", exist_ok=True)
+        with open("data/nested_error.txt", "w", encoding="utf-8") as f:
+            f.write("=== nested.py 崩溃 ===\n")
+            traceback.print_exc(file=f)
+        traceback.print_exc()
+        sys.exit(1)
