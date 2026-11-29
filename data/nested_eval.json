@@ -13,7 +13,7 @@
    "mean_width_pct": 7.17
   },
   "shrink_ratio": 0.3291,
-  "method": "chan-nested W⊃D v1"
+  "method": "chan-nested W⊃D⊃M v2"
  },
  "hsi": {
   "nested": {
@@ -29,7 +29,7 @@
    "mean_width_pct": 11.67
   },
   "shrink_ratio": 0.3608,
-  "method": "chan-nested W⊃D v1"
+  "method": "chan-nested W⊃D⊃M v2"
  },
  "spx": {
   "nested": {
@@ -45,7 +45,7 @@
    "mean_width_pct": 7.27
   },
   "shrink_ratio": 0.3287,
-  "method": "chan-nested W⊃D v1"
+  "method": "chan-nested W⊃D⊃M v2"
  },
  "ndx": {
   "nested": {
@@ -61,7 +61,7 @@
    "mean_width_pct": 9.99
   },
   "shrink_ratio": 0.3574,
-  "method": "chan-nested W⊃D v1"
+  "method": "chan-nested W⊃D⊃M v2"
  },
  "ks11": {
   "nested": {
@@ -77,7 +77,7 @@
    "mean_width_pct": 11.69
   },
   "shrink_ratio": 0.3721,
-  "method": "chan-nested W⊃D v1"
+  "method": "chan-nested W⊃D⊃M v2"
  },
  "n225": {
   "nested": {
@@ -93,6 +93,6 @@
    "mean_width_pct": 9.3
   },
   "shrink_ratio": 0.371,
-  "method": "chan-nested W⊃D v1"
+  "method": "chan-nested W⊃D⊃M v2"
  }
 }

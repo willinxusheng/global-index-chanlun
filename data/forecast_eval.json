@@ -1,86 +1,590 @@
 {
  "sh": {
-  "k_atr": 1.0,
-  "cal_train_coverage": 0.834,
+  "k_ewma": 1.4,
+  "cal_train_coverage": 0.8588,
   "samples": 719,
-  "coverage": 0.8359,
-  "mean_width_pct": 8.33,
-  "touch_coverage": 0.9986,
-  "v0_val_samples": 719,
+  "coverage": 0.847,
+  "mean_width_pct": 8.8,
+  "ablation_no_res_coverage": 0.8456,
+  "ablation_no_res_width_pct": 8.8,
+  "atr_k": 1.0,
+  "atr_coverage": 0.8373,
+  "atr_width_pct": 8.32,
   "v0_val_coverage": 0.4645,
   "v0_val_width_pct": 4.7,
-  "v0_touch_coverage": 0.7844,
-  "ensemble_dir_hit": 0.5251,
-  "ensemble_dir_n": 179
+  "cal_curve": [
+   [
+    1.0,
+    0.7216
+   ],
+   [
+    1.4,
+    0.8588
+   ],
+   [
+    1.8,
+    0.9237
+   ],
+   [
+    2.2,
+    0.9619
+   ],
+   [
+    2.6,
+    0.9742
+   ],
+   [
+    3.0,
+    0.9804
+   ],
+   [
+    3.4,
+    0.9825
+   ],
+   [
+    3.8,
+    0.9866
+   ],
+   [
+    4.2,
+    0.9876
+   ],
+   [
+    4.6,
+    0.9897
+   ],
+   [
+    5.0,
+    0.9948
+   ],
+   [
+    5.4,
+    0.9948
+   ],
+   [
+    5.8,
+    0.9948
+   ],
+   [
+    6.2,
+    0.9959
+   ],
+   [
+    6.6,
+    0.9979
+   ],
+   [
+    7.0,
+    0.9979
+   ],
+   [
+    7.4,
+    1.0
+   ],
+   [
+    7.8,
+    1.0
+   ]
+  ],
+  "dir_sweep": {
+   "1": 0.5251,
+   "3": 0.5475,
+   "5": 0.581,
+   "10": 0.5754
+  },
+  "dir_sweep_n": 179,
+  "res_dir_hit": 0.9,
+  "res_dir_n": 70,
+  "all_dir_hit": 0.5299
  },
  "hsi": {
-  "k_atr": 1.2,
-  "cal_train_coverage": 0.8679,
+  "k_ewma": 1.4,
+  "cal_train_coverage": 0.8333,
   "samples": 729,
-  "coverage": 0.893,
-  "mean_width_pct": 15.01,
-  "touch_coverage": 1.0,
-  "v0_val_samples": 729,
+  "coverage": 0.8381,
+  "mean_width_pct": 13.15,
+  "ablation_no_res_coverage": 0.8313,
+  "ablation_no_res_width_pct": 13.16,
+  "atr_k": 1.0,
+  "atr_coverage": 0.8326,
+  "atr_width_pct": 12.34,
   "v0_val_coverage": 0.4486,
   "v0_val_width_pct": 6.67,
-  "v0_touch_coverage": 0.8724,
-  "ensemble_dir_hit": 0.4902,
-  "ensemble_dir_n": 153
+  "cal_curve": [
+   [
+    1.0,
+    0.6911
+   ],
+   [
+    1.4,
+    0.8333
+   ],
+   [
+    1.8,
+    0.9126
+   ],
+   [
+    2.2,
+    0.9563
+   ],
+   [
+    2.6,
+    0.9827
+   ],
+   [
+    3.0,
+    0.9898
+   ],
+   [
+    3.4,
+    0.997
+   ],
+   [
+    3.8,
+    0.998
+   ],
+   [
+    4.2,
+    0.999
+   ],
+   [
+    4.6,
+    0.999
+   ],
+   [
+    5.0,
+    1.0
+   ],
+   [
+    5.4,
+    1.0
+   ],
+   [
+    5.8,
+    1.0
+   ],
+   [
+    6.2,
+    1.0
+   ],
+   [
+    6.6,
+    1.0
+   ],
+   [
+    7.0,
+    1.0
+   ],
+   [
+    7.4,
+    1.0
+   ],
+   [
+    7.8,
+    1.0
+   ]
+  ],
+  "dir_sweep": {
+   "1": 0.4902,
+   "3": 0.4771,
+   "5": 0.5033,
+   "10": 0.4641
+  },
+  "dir_sweep_n": 153,
+  "res_dir_hit": 0.8111,
+  "res_dir_n": 90,
+  "all_dir_hit": 0.4431
  },
  "spx": {
-  "k_atr": 1.2,
-  "cal_train_coverage": 0.8736,
+  "k_ewma": 1.4,
+  "cal_train_coverage": 0.8378,
   "samples": 745,
-  "coverage": 0.8926,
-  "mean_width_pct": 9.1,
-  "touch_coverage": 1.0,
-  "v0_val_samples": 745,
+  "coverage": 0.8685,
+  "mean_width_pct": 8.08,
+  "ablation_no_res_coverage": 0.8631,
+  "ablation_no_res_width_pct": 8.08,
+  "atr_k": 1.0,
+  "atr_coverage": 0.8389,
+  "atr_width_pct": 7.51,
   "v0_val_coverage": 0.4094,
   "v0_val_width_pct": 4.02,
-  "v0_touch_coverage": 0.7879,
-  "ensemble_dir_hit": 0.5024,
-  "ensemble_dir_n": 207
+  "cal_curve": [
+   [
+    1.0,
+    0.6915
+   ],
+   [
+    1.4,
+    0.8378
+   ],
+   [
+    1.8,
+    0.9214
+   ],
+   [
+    2.2,
+    0.9622
+   ],
+   [
+    2.6,
+    0.9761
+   ],
+   [
+    3.0,
+    0.9841
+   ],
+   [
+    3.4,
+    0.9871
+   ],
+   [
+    3.8,
+    0.991
+   ],
+   [
+    4.2,
+    0.994
+   ],
+   [
+    4.6,
+    0.995
+   ],
+   [
+    5.0,
+    0.996
+   ],
+   [
+    5.4,
+    0.998
+   ],
+   [
+    5.8,
+    0.998
+   ],
+   [
+    6.2,
+    0.998
+   ],
+   [
+    6.6,
+    0.998
+   ],
+   [
+    7.0,
+    0.999
+   ],
+   [
+    7.4,
+    1.0
+   ],
+   [
+    7.8,
+    1.0
+   ]
+  ],
+  "dir_sweep": {
+   "1": 0.5024,
+   "3": 0.5217,
+   "5": 0.5217,
+   "10": 0.5845
+  },
+  "dir_sweep_n": 207,
+  "res_dir_hit": 0.6957,
+  "res_dir_n": 115,
+  "all_dir_hit": 0.5275
  },
  "ndx": {
-  "k_atr": 1.2,
-  "cal_train_coverage": 0.8647,
+  "k_ewma": 1.4,
+  "cal_train_coverage": 0.8289,
   "samples": 745,
-  "coverage": 0.8953,
-  "mean_width_pct": 12.77,
-  "touch_coverage": 1.0,
-  "v0_val_samples": 745,
+  "coverage": 0.8577,
+  "mean_width_pct": 11.42,
+  "ablation_no_res_coverage": 0.8497,
+  "ablation_no_res_width_pct": 11.42,
+  "atr_k": 1.0,
+  "atr_coverage": 0.8295,
+  "atr_width_pct": 10.51,
   "v0_val_coverage": 0.4107,
   "v0_val_width_pct": 5.7,
-  "v0_touch_coverage": 0.7866,
-  "ensemble_dir_hit": 0.5413,
-  "ensemble_dir_n": 218
+  "cal_curve": [
+   [
+    1.0,
+    0.6716
+   ],
+   [
+    1.4,
+    0.8289
+   ],
+   [
+    1.8,
+    0.9204
+   ],
+   [
+    2.2,
+    0.9582
+   ],
+   [
+    2.6,
+    0.9751
+   ],
+   [
+    3.0,
+    0.9871
+   ],
+   [
+    3.4,
+    0.992
+   ],
+   [
+    3.8,
+    0.995
+   ],
+   [
+    4.2,
+    0.997
+   ],
+   [
+    4.6,
+    0.998
+   ],
+   [
+    5.0,
+    0.998
+   ],
+   [
+    5.4,
+    0.998
+   ],
+   [
+    5.8,
+    1.0
+   ],
+   [
+    6.2,
+    1.0
+   ],
+   [
+    6.6,
+    1.0
+   ],
+   [
+    7.0,
+    1.0
+   ],
+   [
+    7.4,
+    1.0
+   ],
+   [
+    7.8,
+    1.0
+   ]
+  ],
+  "dir_sweep": {
+   "1": 0.5413,
+   "3": 0.578,
+   "5": 0.5596,
+   "10": 0.5734
+  },
+  "dir_sweep_n": 218,
+  "res_dir_hit": 0.7087,
+  "res_dir_n": 127,
+  "all_dir_hit": 0.5168
  },
  "ks11": {
-  "k_atr": 1.2,
-  "cal_train_coverage": 0.8478,
+  "k_ewma": 1.4,
+  "cal_train_coverage": 0.8161,
   "samples": 725,
-  "coverage": 0.8014,
-  "mean_width_pct": 20.55,
-  "touch_coverage": 1.0,
-  "v0_val_samples": 725,
+  "coverage": 0.7986,
+  "mean_width_pct": 19.34,
+  "ablation_no_res_coverage": 0.7986,
+  "ablation_no_res_width_pct": 19.38,
+  "atr_k": 1.4,
+  "atr_coverage": 0.8428,
+  "atr_width_pct": 24.64,
   "v0_val_coverage": 0.3724,
   "v0_val_width_pct": 8.72,
-  "v0_touch_coverage": 0.789,
-  "ensemble_dir_hit": 0.5938,
-  "ensemble_dir_n": 192
+  "cal_curve": [
+   [
+    1.0,
+    0.6844
+   ],
+   [
+    1.4,
+    0.8161
+   ],
+   [
+    1.8,
+    0.8897
+   ],
+   [
+    2.2,
+    0.9305
+   ],
+   [
+    2.6,
+    0.9622
+   ],
+   [
+    3.0,
+    0.9806
+   ],
+   [
+    3.4,
+    0.9877
+   ],
+   [
+    3.8,
+    0.9928
+   ],
+   [
+    4.2,
+    0.9949
+   ],
+   [
+    4.6,
+    0.998
+   ],
+   [
+    5.0,
+    0.999
+   ],
+   [
+    5.4,
+    1.0
+   ],
+   [
+    5.8,
+    1.0
+   ],
+   [
+    6.2,
+    1.0
+   ],
+   [
+    6.6,
+    1.0
+   ],
+   [
+    7.0,
+    1.0
+   ],
+   [
+    7.4,
+    1.0
+   ],
+   [
+    7.8,
+    1.0
+   ]
+  ],
+  "dir_sweep": {
+   "1": 0.5938,
+   "3": 0.5781,
+   "5": 0.526,
+   "10": 0.5365
+  },
+  "dir_sweep_n": 192,
+  "res_dir_hit": 0.7422,
+  "res_dir_n": 128,
+  "all_dir_hit": 0.5572
  },
  "n225": {
-  "k_atr": 1.4,
-  "cal_train_coverage": 0.8659,
+  "k_ewma": 1.4,
+  "cal_train_coverage": 0.824,
   "samples": 723,
-  "coverage": 0.9101,
-  "mean_width_pct": 17.66,
-  "touch_coverage": 1.0,
-  "v0_val_samples": 723,
+  "coverage": 0.8243,
+  "mean_width_pct": 14.81,
+  "ablation_no_res_coverage": 0.8174,
+  "ablation_no_res_width_pct": 14.82,
+  "atr_k": 1.4,
+  "atr_coverage": 0.9101,
+  "atr_width_pct": 17.64,
   "v0_val_coverage": 0.4481,
   "v0_val_width_pct": 6.33,
-  "v0_touch_coverage": 0.8575,
-  "ensemble_dir_hit": 0.5269,
-  "ensemble_dir_n": 167
+  "cal_curve": [
+   [
+    1.0,
+    0.7042
+   ],
+   [
+    1.4,
+    0.824
+   ],
+   [
+    1.8,
+    0.8915
+   ],
+   [
+    2.2,
+    0.9355
+   ],
+   [
+    2.6,
+    0.958
+   ],
+   [
+    3.0,
+    0.9775
+   ],
+   [
+    3.4,
+    0.9887
+   ],
+   [
+    3.8,
+    0.9928
+   ],
+   [
+    4.2,
+    0.9959
+   ],
+   [
+    4.6,
+    0.998
+   ],
+   [
+    5.0,
+    1.0
+   ],
+   [
+    5.4,
+    1.0
+   ],
+   [
+    5.8,
+    1.0
+   ],
+   [
+    6.2,
+    1.0
+   ],
+   [
+    6.6,
+    1.0
+   ],
+   [
+    7.0,
+    1.0
+   ],
+   [
+    7.4,
+    1.0
+   ],
+   [
+    7.8,
+    1.0
+   ]
+  ],
+  "dir_sweep": {
+   "1": 0.5269,
+   "3": 0.6108,
+   "5": 0.6168,
+   "10": 0.6527
+  },
+  "dir_sweep_n": 167,
+  "res_dir_hit": 0.74,
+  "res_dir_n": 150,
+  "all_dir_hit": 0.5048
  }
 }
