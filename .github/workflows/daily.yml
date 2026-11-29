@@ -1,6 +1,8 @@
 name: daily-refresh
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
   schedule:
     - cron: "35 7 * * 1-5"  # UTC 07:35 = 北京 15:35, 仅作 cron-job.org 的兜底备份
 
@@ -33,6 +35,11 @@ jobs:
           git add -f data/indices.json
           git diff --cached --quiet || git commit -m "ci: refresh indices.json"
           git push
+
+      - name: Enable & configure GitHub Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Deploy GitHub Pages
         uses: actions/upload-pages-artifact@v3
