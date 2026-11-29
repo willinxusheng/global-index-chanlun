@@ -24,6 +24,10 @@ import math
 import os
 import sys
 import traceback
+from datetime import date
+
+sys.path.insert(0, "scripts")
+from backtest_skeleton import zigzag_pivots  # noqa: E402  客观转折标注(共振条件化用)
 
 HORIZON = 10
 PIV_K = 2
@@ -33,8 +37,12 @@ FIBS_EXT = (0.618, 1.0)
 ATR_N = 14
 VAL_RATIO = 0.3          # 后 30% 为 holdout
 TARGET_COV = 0.85        # 校准目标覆盖率(训练窗上求解 k)
-K_GRID = [round(0.6 + 0.2 * i, 2) for i in range(19)]  # 0.6..4.2
-METHOD = "chan-pivot+ensemble-atr v1 (calibrated/holdout)"
+K_GRID = [round(1.0 + 0.4 * i, 2) for i in range(18)]  # 1.0..8.0 (EWMA σ 口径)
+LAMBDA = 0.94            # RiskMetrics EWMA 衰减
+RES_ACTIVE_DAYS = 12     # 共振簇活跃窗(自然日, 自簇末 pivot 起)
+RES_DECAY = 10           # 偏斜权重线性衰减
+RES_SKEW = 0.4           # 共振偏斜并入方向分的系数
+METHOD = "chan-pivot+ensemble-ewma v2 (res-aware, calibrated/holdout)"
 
 
 def fractal_pivots(bars, k=PIV_K, min_gap=PIV_GAP):
@@ -80,6 +88,72 @@ def atr14(bars):
         h, l, pc = bars[i][3], bars[i][4], bars[i - 1][2]
         s += max(h - l, abs(h - pc), abs(l - pc))
     return s / ATR_N
+
+
+def ewma_sigma(bars, lam=LAMBDA, span=60):
+    """EWMA 日波动率(收益率口径, RiskMetrics λ=0.94)。返回小数, 失败 0。"""
+    n = len(bars)
+    start = max(1, n - span)
+    if n < start + 2:
+        return 0.0
+    var = None
+    for i in range(start, n):
+        r = bars[i][2] / bars[i - 1][2] - 1
+        if not math.isfinite(r):
+            continue
+        var = r * r if var is None else lam * var + (1 - lam) * r * r
+    return math.sqrt(var) if var else 0.0
+
+
+def resonance_clusters(payload):
+    """全市场 zigzag 转折 → 同向 ±3 自然日聚类 → ≥3 市场 = 共振簇。
+    返回 res_map[market] = [(t1_date_str, type, size), ...] 按时间升序。"""
+    events = []
+    for key, idx in payload["indices"].items():
+        for pi, dt, tp in zigzag_pivots(idx["klines"], 0.03):
+            events.append({"date": dt, "market": key, "type": tp})
+    events.sort(key=lambda e: (e["date"], e["market"]))
+    clusters = []
+    for e in events:
+        if clusters and clusters[-1]["type"] == e["type"] \
+                and (date.fromisoformat(e["date"]) - clusters[-1]["t0"]).days <= 3 \
+                and e["market"] not in clusters[-1]["members"]:
+            clusters[-1]["members"].add(e["market"])
+            clusters[-1]["t1"] = max(clusters[-1]["t1"], date.fromisoformat(e["date"]))
+        else:
+            clusters.append({"t0": date.fromisoformat(e["date"]), "t1": date.fromisoformat(e["date"]),
+                             "type": e["type"], "members": {e["market"]}})
+    res_map = {}
+    for c in clusters:
+        if len(c["members"]) < 3:
+            continue
+        for m in c["members"]:
+            res_map.setdefault(m, []).append((c["t1"].isoformat(), c["type"], len(c["members"])))
+    return res_map
+
+
+def res_bias(res_list, cur_date_str):
+    """当前日期的共振偏斜 ∈ [-1.5, 1.5]: 底部共振→正(偏多), 顶部→负; 线性衰减。"""
+    if not res_list:
+        return 0.0
+    try:
+        d = date.fromisoformat(cur_date_str)
+    except ValueError:
+        return 0.0
+    best = None
+    for t1, tp, size in res_list:
+        if t1 <= cur_date_str and (d - date.fromisoformat(t1)).days <= RES_ACTIVE_DAYS:
+            if best is None or t1 > best[0]:
+                best = (t1, tp, size)
+    if best is None:
+        return 0.0
+    age = (d - date.fromisoformat(best[0])).days
+    w = max(0.0, 1.0 - age / RES_DECAY)
+    return (1.0 if best[1] == "L" else -1.0) * w * min(best[2] / 3.0, 1.5)
+
+
+def clamp(x, lo, hi):
+    return max(lo, min(hi, x))
 
 
 def ema(vals, n):
@@ -149,9 +223,9 @@ def band_v0(st):
     return lo, hi
 
 
-def band_v1(st, close, a, s, k):
-    """v1 band: ATR 自适应 + 集成分不对称偏斜。"""
-    hw = k * a * math.sqrt(HORIZON)
+def band_v1(st, close, vol_px, s, k):
+    """v1/v2 band: 波动率自适应(vol_px=价格单位日波动) + 集成/共振偏斜。"""
+    hw = k * vol_px * math.sqrt(HORIZON)
     lo = close - hw * (1 - 0.25 * s)
     hi = close + hw * (1 + 0.25 * s)
     return lo, hi
@@ -189,17 +263,17 @@ def hit_touch(lo, hi, future):
     return any(lo <= b[2] <= hi for b in future)
 
 
-def evaluate_ab(bars):
-    """同窗 A/B(主判据=第10日收盘终值落入band): 校准窗(前段)求解 k → holdout(后 VAL_RATIO)评估 v0/v1。
-    返回 dict 或 None。调参/验证物理隔离, 禁 look-ahead。"""
+def evaluate_ab(bars, res_list=None):
+    """同窗三-way A/B(主判据=第10日收盘终值落入band):
+    v2=EWMA σ + 共振偏斜  |  ablation=EWMA σ 无共振  |  v1=ATR  |  v0=Fibonacci。
+    k 于训练窗(前70%)各自校准, holdout(后30%)纯验证。另做方向边际多周期扫描。"""
     n = len(bars)
     split = int(n * (1 - VAL_RATIO))
     cal_start = max(200, int(n * 0.3))
-    last_eval = n - 1 - HORIZON  # 终值判据要求 i+HORIZON 可达
+    last_eval = n - 1 - HORIZON
     if n < 400 or split <= cal_start + HORIZON or split >= last_eval:
         return None
 
-    # 逐步预计算状态(与 k 无关的部分只算一次)
     states = {}
     for i in range(cal_start, last_eval + 1):
         win = bars[:i + 1][-260:]
@@ -209,82 +283,113 @@ def evaluate_ab(bars):
         if st is None:
             continue
         a = atr14(win)
-        if a <= 0:
+        sg = ewma_sigma(win)
+        if a <= 0 or sg <= 0:
             continue
-        states[i] = (st, win[-1][2], a, ensemble_score(win))
+        sc = ensemble_score(win)
+        bias = res_bias(res_list, bars[i][0]) if res_list else 0.0
+        states[i] = (st, win[-1][2], a, sg * win[-1][2], sc, bias)
 
-    # ---- 训练窗: 网格求解 k, 目标终值覆盖率 TARGET_COV ----
-    cal_steps = [i for i in states if i < split]
-    if len(cal_steps) < 100:
-        return None
-    curve = []
-    for k in K_GRID:
-        h = s = 0
-        for i in cal_steps:
-            st, c, a, sc = states[i]
-            lo, hi = band_v1(st, c, a, sc, k)
-            if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi and lo > 0):
-                continue
-            s += 1
-            if hit_terminal(lo, hi, bars, i):
-                h += 1
-        if s:
-            curve.append((k, h / s))
-    if not curve:
-        return None
-    k_best, k_train_cov = min(curve, key=lambda t: abs(t[1] - TARGET_COV))
+    def calibrate(vol_key):
+        curve = []
+        for k in K_GRID:
+            h = s = 0
+            for i in states:
+                if i >= split:
+                    continue
+                st, c, a, vol_px, sc, bias = states[i]
+                lo, hi = band_v1(st, c, states[i][vol_key], sc + RES_SKEW * bias, k)
+                if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi and lo > 0):
+                    continue
+                s += 1
+                if hit_terminal(lo, hi, bars, i):
+                    h += 1
+            if s:
+                curve.append((k, h / s))
+        if not curve:
+            return None, None, None
+        kb, kc = min(curve, key=lambda t: abs(t[1] - TARGET_COV))
+        return kb, kc, curve
 
-    # ---- holdout 窗: v0/v1 同窗 A/B(终值判据为主, 触及判据为辅) ----
-    v1h = v1s = v0h = v0s = 0
-    v1t = v0t = 0
-    v1w, v0w = [], []
-    dir_hits, dir_n = 0, 0
+    k_ewma, cov_ewma, curve = calibrate(3)          # states[i][3] = ewma vol_px
+    k_atr, cov_atr, _ = calibrate(2)                # states[i][2] = ATR(价格单位)
+    if k_ewma is None:
+        return None
+
+    v2h = v2s = v0h = v0s = 0
+    v1h = v1s = abh = abs_ = 0
+    v2w, v0w, v1w, abw = [], [], [], []
+    dir_sweep = {h: [0, 0] for h in (1, 3, 5, 10)}      # |sc|>=0.6 样本: [hits, n]
+    res_dir = [0, 0]                                     # |bias|>=0.3 样本 10 日方向
+    all_dir = [0, 0]                                     # 全样本 10 日方向基线
     for i in states:
         if i < split:
             continue
-        st, c, a, sc = states[i]
+        st, c, a, vol_px, sc, bias = states[i]
         fut = bars[i + 1:i + 1 + HORIZON]
-        # 集成方向: |s|>=0.6 的样本, 次日收盘与信号同向
-        if abs(sc) >= 0.6:
-            nxt = fut[0][2]
-            dir_n += 1
-            if (sc > 0 and nxt >= c) or (sc < 0 and nxt <= c):
-                dir_hits += 1
-        lo1, hi1 = band_v1(st, c, a, sc, k_best)
+        sc_eff = clamp(sc + RES_SKEW * bias, -1.3, 1.3)
+        for h in dir_sweep:
+            if abs(sc) >= 0.6 and i + h < n:
+                dir_sweep[h][1] += 1
+                if (sc > 0 and bars[i + h][2] >= c) or (sc < 0 and bars[i + h][2] <= c):
+                    dir_sweep[h][0] += 1
+        fwd10 = (bars[i + HORIZON][2] / c - 1) if i + HORIZON < n else None
+        if fwd10 is not None:
+            all_dir[1] += 1
+            if fwd10 * (1 if sc >= 0 else -1) > 0:
+                all_dir[0] += 1
+            if abs(bias) >= 0.3:
+                res_dir[1] += 1
+                if fwd10 * (1 if bias > 0 else -1) > 0:
+                    res_dir[0] += 1
+        lo2, hi2 = band_v1(st, c, vol_px, sc_eff, k_ewma)
+        loa, hia = band_v1(st, c, vol_px, sc, k_ewma)        # 消融: 无共振偏斜
+        lo1, hi1 = band_v1(st, c, a, sc_eff, k_atr)          # v1: ATR
         lo0, hi0 = band_v0(st)
-        f1ok = math.isfinite(lo1) and math.isfinite(hi1) and lo1 < hi1 and lo1 > 0
-        f0ok = math.isfinite(lo0) and math.isfinite(hi0) and lo0 < hi0 and lo0 > 0
-        if f1ok:
+        ok2 = math.isfinite(lo2) and lo2 < hi2 and lo2 > 0
+        oka = math.isfinite(loa) and loa < hia and loa > 0
+        ok1 = math.isfinite(lo1) and lo1 < hi1 and lo1 > 0
+        ok0 = math.isfinite(lo0) and lo0 < hi0 and lo0 > 0
+        if ok2:
+            v2s += 1
+            v2w.append(hi2 / lo2 - 1)
+            v2h += hit_terminal(lo2, hi2, bars, i)
+        if oka:
+            abs_ += 1
+            abw.append(hia / loa - 1)
+            abh += hit_terminal(loa, hia, bars, i)
+        if ok1:
             v1s += 1
             v1w.append(hi1 / lo1 - 1)
             v1h += hit_terminal(lo1, hi1, bars, i)
-            v1t += hit_touch(lo1, hi1, fut)
-        if f0ok:
+        if ok0:
             v0s += 1
             v0w.append(hi0 / lo0 - 1)
             v0h += hit_terminal(lo0, hi0, bars, i)
-            v0t += hit_touch(lo0, hi0, fut)
-    if v1s == 0:
+    if v2s == 0:
         return None
     out = {
-        "k_atr": k_best,
-        "cal_train_coverage": round(k_train_cov, 4),
-        "samples": v1s,
-        "coverage": round(v1h / v1s, 4),
-        "mean_width_pct": round(sum(v1w) / len(v1w) * 100, 2),
-        "touch_coverage": round(v1t / v1s, 4),
-        "v0_val_samples": v0s,
+        "k_ewma": k_ewma, "cal_train_coverage": round(cov_ewma, 4),
+        "samples": v2s,
+        "coverage": round(v2h / v2s, 4),
+        "mean_width_pct": round(sum(v2w) / len(v2w) * 100, 2),
+        "ablation_no_res_coverage": round(abh / abs_, 4) if abs_ else None,
+        "ablation_no_res_width_pct": round(sum(abw) / len(abw) * 100, 2) if abw else None,
+        "atr_k": k_atr, "atr_coverage": round(v1h / v1s, 4) if v1s else None,
+        "atr_width_pct": round(sum(v1w) / len(v1w) * 100, 2) if v1w else None,
         "v0_val_coverage": round(v0h / v0s, 4) if v0s else None,
         "v0_val_width_pct": round(sum(v0w) / len(v0w) * 100, 2) if v0w else None,
-        "v0_touch_coverage": round(v0t / v0s, 4) if v0s else None,
+        "cal_curve": [[k, round(c, 4)] for k, c in curve],
+        "dir_sweep": {str(h): (round(a / b, 4) if b else None) for h, (a, b) in dir_sweep.items()},
+        "dir_sweep_n": dir_sweep[1][1],
+        "res_dir_hit": round(res_dir[0] / res_dir[1], 4) if res_dir[1] else None,
+        "res_dir_n": res_dir[1],
+        "all_dir_hit": round(all_dir[0] / all_dir[1], 4) if all_dir[1] else None,
     }
-    if dir_n:
-        out["ensemble_dir_hit"] = round(dir_hits / dir_n, 4)
-        out["ensemble_dir_n"] = dir_n
     return out
 
 
-def forecast(bars, k):
+def forecast(bars, k, res_list=None):
     """只吃历史。返回 forecast dict 或 None(结构不足)。"""
     win = bars[-260:]
     if len(win) < 60:
@@ -292,11 +397,13 @@ def forecast(bars, k):
     st = structural(win)
     if st is None:
         return None
-    a = atr14(win)
+    sg = ewma_sigma(win)
     s = ensemble_score(win)
-    if a <= 0:
+    if sg <= 0:
         return None
-    lo, hi = band_v1(st, win[-1][2], a, s, k)
+    bias = res_bias(res_list, win[-1][0]) if res_list else 0.0
+    s_eff = clamp(s + RES_SKEW * bias, -1.3, 1.3)
+    lo, hi = band_v1(st, win[-1][2], sg * win[-1][2], s_eff, k)
     if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi and lo > 0):
         return None
     return {
@@ -307,8 +414,9 @@ def forecast(bars, k):
         "last_pivot": {"date": win[st["idx"]][0], "type": st["ptype"], "price": round(st["p_px"], 4)},
         "zhongshu": [round(st["zs"][0], 4), round(st["zs"][1], 4)] if st["zs"] else None,
         "ensemble_score": round(s, 3),
-        "atr_pct": round(a / win[-1][2] * 100, 2),
-        "k_atr": k,
+        "res_bias": round(bias, 3),
+        "ewma_sigma_pct": round(sg * 100, 2),
+        "k_vol": k,
         "method": METHOD,
     }
 
@@ -320,37 +428,49 @@ def g7_check(f):
 
 
 def main():
-    print("=== P1-B v1 预测层(集成+ATR校准+holdout) ===")
+    print("=== P1-B v2 预测层(EWMA波动率+共振条件化+holdout) ===")
     with open("data/indices.json", encoding="utf-8") as fp:
         payload = json.load(fp)
+    res_map = resonance_clusters(payload)
+    print("共振簇映射: " + ", ".join("%s=%d簇" % (k, len(v)) for k, v in res_map.items()))
 
     evals, fatal = {}, False
     for key, idx in payload["indices"].items():
         bars = idx["klines"]
-        ev = evaluate_ab(bars)
-        if ev is None or ev.get("v0_val_coverage") is None:
+        ev = evaluate_ab(bars, res_map.get(key))
+        if ev is None:
             print("  ❌ " + key + ": 样本/结构不足, 无法完成校准")
             fatal = True
             continue
-        f = forecast(bars, ev["k_atr"])
+        f = forecast(bars, ev["k_ewma"], res_map.get(key))
         ok = g7_check(f)
         print(("  ✅ " if ok else "  ❌ ") + key + ":G7 | " +
-              ("方向=%s band=%s 中枢=%s 集成分=%s k=%s" % (
-                  f["direction"], f["band"], f["zhongshu"], f["ensemble_score"], f["k_atr"])
+              ("方向=%s band=%s 中枢=%s 集成分=%s 共振偏斜=%s k=%s" % (
+                  f["direction"], f["band"], f["zhongshu"], f["ensemble_score"], f["res_bias"], f["k_vol"])
                if ok else "契约非法"))
         if not ok:
             fatal = True
             continue
         idx["forecast"] = f
         evals[key] = ev
-        print("    A/B(holdout 30%%, 主判据=第10日收盘终值): v1 终值覆盖 %.0f%%/带宽 %.2f%%(触及 %.0f%%)  vs  v0 终值覆盖 %.0f%%/带宽 %.2f%%(触及 %.0f%%)" % (
-            ev["coverage"] * 100, ev["mean_width_pct"], ev.get("touch_coverage", 0) * 100,
-            ev["v0_val_coverage"] * 100, ev["v0_val_width_pct"], ev.get("v0_touch_coverage", 0) * 100))
-        print("    集成方向次日同向率: %s (n=%s) | 校准窗终值覆盖 %.0f%% @k=%s" % (
-            ev.get("ensemble_dir_hit"), ev.get("ensemble_dir_n"), ev["cal_train_coverage"] * 100, ev["k_atr"]))
+        print("    A/B(holdout, 第10日终值): v2 %.0f%%/%.2f%% | 消融(无共振) %s | v1-ATR %s/%s | v0 %s/%s" % (
+            ev["coverage"] * 100, ev["mean_width_pct"],
+            ("%.0f%%/%.2f%%" % (ev["ablation_no_res_coverage"] * 100, ev["ablation_no_res_width_pct"])
+             if ev.get("ablation_no_res_coverage") else "n/a"),
+            ("%.0f%%" % (ev["atr_coverage"] * 100) if ev.get("atr_coverage") else "n/a"),
+            ev.get("atr_width_pct"), 
+            ("%.0f%%" % (ev["v0_val_coverage"] * 100) if ev.get("v0_val_coverage") else "n/a"),
+            ev.get("v0_val_width_pct")))
+        print("    方向边际扫描(|s|>=0.6, n=%s): 1日 %s | 3日 %s | 5日 %s | 10日 %s | 全样本10日基线 %s" % (
+            ev.get("dir_sweep_n"),
+            ev["dir_sweep"].get("1"), ev["dir_sweep"].get("3"), ev["dir_sweep"].get("5"),
+            ev["dir_sweep"].get("10"), ev.get("all_dir_hit")))
+        print("    共振条件化10日方向: %s (n=%s, |bias|>=0.3 样本) | 校准窗 %.0f%% @k=%s" % (
+            ev.get("res_dir_hit"), ev.get("res_dir_n"), ev["cal_train_coverage"] * 100, ev["k_ewma"]))
 
-    payload["forecast_meta"] = {"version": "v1", "horizon": HORIZON, "method": METHOD,
-                                "target_coverage": TARGET_COV,
+    payload["forecast_meta"] = {"version": "v2", "horizon": HORIZON, "method": METHOD,
+                                "target_coverage": TARGET_COV, "lambda": LAMBDA,
+                                "res_skew": RES_SKEW,
                                 "evaluated_at": payload["generated_at"]}
     if fatal:
         print("REAL_EXIT=1 预测契约未全过, 不改写 indices.json")

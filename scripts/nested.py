@@ -23,13 +23,65 @@ import traceback
 sys.path.insert(0, "scripts")
 from predict import fractal_pivots          # noqa: E402
 from backtest_skeleton import zigzag_pivots  # noqa: E402
+from fetch_indices import http_get_json, with_retry, INDICES  # noqa: E402
 
 HORIZON = 10          # 与骨架一致: 转折评估窗口
 WIN_L1 = 15           # 周线级时间窗 ±15 交易日
 WIN_L2 = 6            # 日线级精化时间窗 ±6 交易日
+WIN_L3 = 2            # 60分钟锚点时间窗 ±2 交易日
 FIB = 0.618
 WF_START = 0.5        # walk-forward 起步(与骨架一致)
-METHOD = "chan-nested W⊃D v1"
+METHOD = "chan-nested W⊃D⊃M v2"
+EM_M_URL = ("https://push2his.eastmoney.com/api/qt/stock/kline/get"
+            "?secid={secid}&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56"
+            "&klt=60&fqt=1&end=20500101&lmt=500")
+YH_M_URL = ("https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
+            "?range=90d&interval=60m")
+
+
+def fetch_minute(secid, sym):
+    """60分钟K: 东财主源(CI 被封时失败) → Yahoo 备源; 双失败返回 None(优雅降级)。"""
+    def _em():
+        raw = http_get_json(EM_M_URL.format(secid=secid), timeout=15)
+        data = ((raw or {}).get("data") or {})
+        out = []
+        for line in data.get("klines") or []:
+            p = line.split(",")
+            out.append([p[0], float(p[1]), float(p[2]), float(p[3]), float(p[4]), float(p[5])])
+        if len(out) < 120:
+            raise ValueError("em minute bars<120")
+        return out
+
+    def _yh():
+        raw = http_get_json(YH_M_URL.format(sym=sym), timeout=15)
+        r = ((raw or {}).get("chart") or {}).get("result") or []
+        if not r:
+            raise ValueError("yahoo minute empty")
+        node = r[0]
+        ts = node.get("timestamp") or []
+        q = ((node.get("indicators") or {}).get("quote") or [{}])[0]
+        from datetime import datetime as _dt, timezone as _tz
+        fields = ("open", "close", "high", "low")
+        arrs = {f: (q.get(f) or [None] * len(ts)) for f in fields}
+        out = []
+        for i, t in enumerate(ts):
+            o, c, h, lo = arrs["open"][i], arrs["close"][i], arrs["high"][i], arrs["low"][i]
+            if None in (o, c, h, lo):
+                continue
+            d = _dt.fromtimestamp(t, _tz.utc).strftime("%Y-%m-%d %H:%M")
+            out.append([d, float(o), float(c), float(h), float(lo), 0.0])
+        if len(out) < 120:
+            raise ValueError("yahoo minute bars<120")
+        return out
+
+    errs = []
+    r = with_retry(_em, tag="minute/em", errors=errs)
+    if r:
+        return r, "eastmoney"
+    r = with_retry(_yh, tag="minute/yahoo", errors=errs)
+    if r:
+        return r, "yahoo"
+    return None, "unavailable: " + "; ".join(errs[-2:])
 
 
 def resample_weekly(bars):
@@ -116,18 +168,62 @@ def _l2_refine(win, wl):
             "l1_window": WIN_L1}
 
 
-def nested_signal(hist):
-    """signal_fn 契约: 只吃历史。返回 {window_days, price_lo, price_hi, confidence, level,...} 或 None。"""
+def _l3_refine(minute, parent_band, leg_dir):
+    """60分钟锚点(实验级, 无 walk-forward): 周线笔方向上的 60m 笔转折(L/H)
+    且足够新 → 60m 段投影与父级带交集, 窗 ±2 交易日。"""
+    if not minute or len(minute) < 150:
+        return None
+    mwin = minute[-300:]
+    mpiv = fractal_pivots(mwin, k=2, min_gap=5)
+    if not mpiv:
+        return None
+    di, dt = mpiv[-1]
+    want = "L" if leg_dir == "up" else "H"
+    if dt != want or di < len(mwin) - 24:
+        return None
+    px = mwin[di][3 if dt == "H" else 4]
+    seg = mwin[di:]
+    if dt == "L":
+        anchor = max(b[3] for b in seg)
+        swing = anchor - px
+    else:
+        anchor = min(b[4] for b in seg)
+        swing = px - anchor
+    if swing <= 0:
+        return None
+    lo, hi = anchor - FIB * swing, anchor + FIB * swing
+    lo2 = max(lo, parent_band[0])
+    hi2 = min(hi, parent_band[1])
+    if lo2 >= hi2:
+        return None
+    return {"window_days": WIN_L3,
+            "price_lo": round(lo2, 4), "price_hi": round(hi2, 4),
+            "confidence": 0.9, "level": "M"}
+
+
+def nested_signal(hist, minute=None):
+    """signal_fn 契约: 只吃历史。返回 {window_days, price_lo, price_hi, confidence, level,...} 或 None。
+    minute(60分钟K, 可选)存在时尝试 L3 锚点精化, 失败自动降级 L2/L1。"""
     win = hist[-800:]
     if len(win) < 150:
         return None
     wl = weekly_leg(resample_weekly(win))
     if wl is None:
         return None
-    s = _l2_refine(win, wl)
-    if s:
-        return s
-    return _l1_signal(win, wl)
+    base = _l2_refine(win, wl) or _l1_signal(win, wl)
+    if minute:
+        try:
+            l3 = _l3_refine(minute, (base["price_lo"], base["price_hi"]), wl["leg"])
+        except Exception:
+            l3 = None
+        if l3:
+            l3["l1_band"] = [round(wl["band"][0], 4), round(wl["band"][1], 4)]
+            l3["l1_window"] = WIN_L1
+            if base["level"] == "D":
+                l3["l2_band"] = [base["price_lo"], base["price_hi"]]
+                l3["l2_window"] = WIN_L2
+            return l3
+    return base
 
 
 def l1_only_signal(hist):
@@ -177,7 +273,7 @@ def g8_check(ns):
 
 
 def main():
-    print("=== P1-B2 缠论区间套引擎(W⊃D) ===")
+    print("=== P1-B2 缠论区间套引擎(W⊃D⊃M) ===")
     with open("data/indices.json", encoding="utf-8") as fp:
         payload = json.load(fp)
 
@@ -192,15 +288,23 @@ def main():
             continue
         shrink = round(1 - ev_n["mean_width_pct"] / ev_l1["mean_width_pct"], 4) if ev_l1["mean_width_pct"] else None
         evals[key] = {"nested": ev_n, "l1_only": ev_l1, "shrink_ratio": shrink, "method": METHOD}
-        cur = nested_signal(bars)
+        # L3 分钟锚点: 优雅降级(取不到就不启用, 不判失败)
+        minute, msrc = None, "skipped"
+        cfg = next((c for c in INDICES if c["key"] == key), None)
+        if cfg:
+            try:
+                minute, msrc = fetch_minute(cfg["em"], cfg["yahoo"])
+            except Exception as e:  # noqa: BLE001
+                minute, msrc = None, "error %r" % e
+        cur = nested_signal(bars, minute)
         if cur is None:
             print("  ❌ " + key + ": 当前结构不足, nested=None")
             fatal = True
             continue
         cur["band"] = [cur["price_lo"], cur["price_hi"]]
         ok = g8_check(cur)
-        print(("  ✅ " if ok else "  ❌ ") + key + ":G8 | 当前=%s级 ±%d日 band=%s 置信=%s" % (
-            cur["level"], cur["window_days"], cur["band"], cur["confidence"]))
+        print(("  ✅ " if ok else "  ❌ ") + key + ":G8 | 当前=%s级 ±%d日 band=%s 置信=%s | L3源=%s" % (
+            cur["level"], cur["window_days"], cur["band"], cur["confidence"], msrc))
         if not ok:
             fatal = True
             continue
@@ -210,8 +314,8 @@ def main():
             ev_l1["emitted"], ev_l1["hit_rate"] * 100, ev_l1["mean_width_pct"],
             ("%.0f%%" % (shrink * 100)) if shrink is not None else "n/a"))
 
-    payload["nested_meta"] = {"version": "v1", "method": METHOD,
-                              "win_l1": WIN_L1, "win_l2": WIN_L2}
+    payload["nested_meta"] = {"version": "v2", "method": METHOD,
+                              "win_l1": WIN_L1, "win_l2": WIN_L2, "win_l3": WIN_L3}
     if fatal:
         print("REAL_EXIT=1 区间套契约未全过, 不改写 indices.json")
         sys.exit(1)

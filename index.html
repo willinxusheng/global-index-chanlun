@@ -145,17 +145,31 @@ function renderMeta() {
   const ns = idx.nested;
   let nsHtml = "";
   if (ns) {
-    const lv = ns.level === "D"
-      ? 'W带 <b>' + fmt(ns.l1_band[0]) + '~' + fmt(ns.l1_band[1]) + '</b>(±' + ns.l1_window + '日) ⊃ <b style="color:#bc8cff">D带 ' + fmt(ns.band[0]) + '~' + fmt(ns.band[1]) + '</b>(±' + ns.window_days + '日)'
-      : 'W带 <b style="color:#bc8cff">' + fmt(ns.band[0]) + '~' + fmt(ns.band[1]) + '</b>(±' + ns.window_days + '日，日线回调段未出现)';
+    let lv;
+    if (ns.level === "M") {
+      lv = 'W带 <b>' + fmt(ns.l1_band[0]) + '~' + fmt(ns.l1_band[1]) + '</b>(±' + ns.l1_window + '日)' +
+        (ns.l2_band ? ' ⊃ <b>' + fmt(ns.l2_band[0]) + '~' + fmt(ns.l2_band[1]) + '</b>(±' + ns.l2_window + '日)' : "") +
+        ' ⊃ <b style="color:#d2a8ff">M带 ' + fmt(ns.band[0]) + '~' + fmt(ns.band[1]) + '</b>(±' + ns.window_days + '日·60分钟锚点)';
+    } else if (ns.level === "D") {
+      lv = 'W带 <b>' + fmt(ns.l1_band[0]) + '~' + fmt(ns.l1_band[1]) + '</b>(±' + ns.l1_window + '日) ⊃ <b style="color:#bc8cff">D带 ' + fmt(ns.band[0]) + '~' + fmt(ns.band[1]) + '</b>(±' + ns.window_days + '日)';
+    } else {
+      lv = 'W带 <b style="color:#bc8cff">' + fmt(ns.band[0]) + '~' + fmt(ns.band[1]) + '</b>(±' + ns.window_days + '日，日线回调段未出现)';
+    }
     nsHtml = '<span>区间套 ' + lv + ' 置信 ' + Math.round(ns.confidence * 100) + '%</span>';
+  }
+  const fc2 = idx.forecast;
+  let resHtml = "";
+  if (fc2 && fc2.res_bias != null && Math.abs(fc2.res_bias) >= 0.3) {
+    const bull = fc2.res_bias > 0;
+    resHtml = '<span>共振偏斜 <b style="color:' + (bull ? "var(--up)" : "var(--down)") + '">' +
+      (bull ? "↑ 偏多 " : "↓ 偏空 ") + fc2.res_bias.toFixed(2) + '</b>（近期共振簇）</span>';
   }
   const srcN = (idx.sources_alive || []).length;
   const srcCls = srcN >= 3 ? "b3" : (srcN === 2 ? "b2" : "b1");
   el("meta").innerHTML =
     '<span>最新 <b>' + last[0] + '</b> 收盘 <b>' + fmt(last[2]) + '</b></span>' +
     '<span>涨跌 <b style="color:' + (up ? "var(--up)" : "var(--down)") + '">' + (up ? "+" : "") + chg.toFixed(2) + '%</b></span>' +
-    '<span>数据源 <span class="badge ' + srcCls + '">' + srcN + '源</span> <b>' + (idx.sources_alive || []).join("+") + '</b>（主 ' + idx.source + '）</span>' + fcHtml + nsHtml;
+    '<span>数据源 <span class="badge ' + srcCls + '">' + srcN + '源</span> <b>' + (idx.sources_alive || []).join("+") + '</b>（主 ' + idx.source + '）</span>' + fcHtml + nsHtml + resHtml;
 }
 
 function render() {
@@ -183,7 +197,7 @@ function render() {
     hi = Math.max(hi, ...fvals); lo = Math.min(lo, ...fvals);
   }
   if (showN) {
-    const nvals = [nsCur.band[0], nsCur.band[1], ...(nsCur.l1_band || [])];
+    const nvals = [nsCur.band[0], nsCur.band[1], ...(nsCur.l1_band || []), ...(nsCur.l2_band || [])];
     hi = Math.max(hi, ...nvals); lo = Math.min(lo, ...nvals);
   }
   const pad = (hi - lo) * 0.06 || hi * 0.01;
@@ -260,8 +274,14 @@ function render() {
     svg.appendChild(svgEl("rect", { x: zx, width: Math.max(zr - zx, 1), y: yP(l1b[1]), height: Math.max(yP(l1b[0]) - yP(l1b[1]), 2), fill: "#bc8cff1f", stroke: "#bc8cff55", "stroke-width": 1 }));
     const nt1 = svgEl("text", { x: zx + 4, y: yP(l1b[1]) - 3, fill: "#bc8cff", "font-size": 10 });
     nt1.textContent = "周线带"; svg.appendChild(nt1);
-    if (nsCur.level === "D") {
-      svg.appendChild(svgEl("rect", { x: zx, width: Math.max(zr - zx, 1), y: yP(nsCur.band[1]), height: Math.max(yP(nsCur.band[0]) - yP(nsCur.band[1]), 2), fill: "#bc8cff40", stroke: "#bc8cff", "stroke-width": 1 }));
+    if (nsCur.level === "D" || nsCur.level === "M") {
+      svg.appendChild(svgEl("rect", { x: zx, width: Math.max(zr - zx, 1), y: yP(nsCur.l2_band ? nsCur.l2_band[1] : nsCur.band[1]), height: Math.max(yP(nsCur.l2_band ? nsCur.l2_band[0] : nsCur.band[0]) - yP(nsCur.l2_band ? nsCur.l2_band[1] : nsCur.band[1]), 2), fill: "#bc8cff40", stroke: "#bc8cff", "stroke-width": 1 }));
+    }
+    if (nsCur.level === "M") {
+      svg.appendChild(svgEl("rect", { x: zx, width: Math.max(zr - zx, 1), y: yP(nsCur.band[1]), height: Math.max(yP(nsCur.band[0]) - yP(nsCur.band[1]), 2), fill: "#bc8cff66", stroke: "#d2a8ff", "stroke-width": 1 }));
+      const nt2 = svgEl("text", { x: zx + 4, y: yP(nsCur.band[0]) + 12, fill: "#d2a8ff", "font-size": 10 });
+      nt2.textContent = "60分钟锚点 ±" + nsCur.window_days + "日"; svg.appendChild(nt2);
+    } else if (nsCur.level === "D") {
       const nt2 = svgEl("text", { x: zx + 4, y: yP(nsCur.band[0]) + 12, fill: "#d2a8ff", "font-size": 10 });
       nt2.textContent = "日线带 ±" + nsCur.window_days + "日"; svg.appendChild(nt2);
     }
