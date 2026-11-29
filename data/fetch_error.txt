@@ -1,0 +1,63 @@
+=== 2026-11-29 18:53:12 门禁 40/42 绿 ===
+OK  sh:G0-源可达 | 主源 tencent (tx bars=550); 存活源 tencent,yahoo
+OK  sh:G1-数据量 | 拿到 550 根日K
+OK  sh:G2-日期递增 | 首 2024-08-20 末 2026-11-27
+OK  sh:G3-新鲜度 | 末根 2026-11-27, 容差 7 天
+OK  sh:G4-OHLC合法 | 异常 0 / 550 根
+OK  sh:G5-双源交叉 | 对源 yahoo 通过率 100% (阈值95%), 最大偏差 0.000%
+OK  sh:G6-无NaN | 550 根全部可序列化
+OK  hsi:G0-源可达 | 主源 tencent (tx bars=550); 存活源 tencent,yahoo
+OK  hsi:G1-数据量 | 拿到 550 根日K
+OK  hsi:G2-日期递增 | 首 2024-09-03 末 2026-11-27
+OK  hsi:G3-新鲜度 | 末根 2026-11-27, 容差 7 天
+OK  hsi:G4-OHLC合法 | 异常 0 / 550 根
+OK  hsi:G5-双源交叉 | 对源 yahoo 通过率 100% (阈值95%), 最大偏差 0.000%
+OK  hsi:G6-无NaN | 550 根全部可序列化
+OK  spx:G0-源可达 | 主源 tencent (tx bars=1); 存活源 tencent,yahoo
+FAIL spx:G1-数据量 | 拿到 1 根日K
+OK  spx:G2-日期递增 | 首 2026-11-27 末 2026-11-27
+OK  spx:G3-新鲜度 | 末根 2026-11-27, 容差 7 天
+OK  spx:G4-OHLC合法 | 异常 0 / 1 根
+OK  spx:G5-双源交叉 | 对源 yahoo 通过率 100% (阈值95%), 最大偏差 0.000%
+OK  spx:G6-无NaN | 1 根全部可序列化
+OK  ndx:G0-源可达 | 主源 tencent (tx bars=1); 存活源 tencent,yahoo
+FAIL ndx:G1-数据量 | 拿到 1 根日K
+OK  ndx:G2-日期递增 | 首 2026-11-27 末 2026-11-27
+OK  ndx:G3-新鲜度 | 末根 2026-11-27, 容差 7 天
+OK  ndx:G4-OHLC合法 | 异常 0 / 1 根
+OK  ndx:G5-双源交叉 | 对源 yahoo 通过率 100% (阈值95%), 最大偏差 0.000%
+OK  ndx:G6-无NaN | 1 根全部可序列化
+OK  ks11:G0-源可达 | 主源 yahoo (yahoo bars=2448); 存活源 yahoo
+OK  ks11:G1-数据量 | 拿到 2448 根日K
+OK  ks11:G2-日期递增 | 首 2016-11-28 末 2026-11-27
+OK  ks11:G3-新鲜度 | 末根 2026-11-27, 容差 7 天
+OK  ks11:G4-OHLC合法 | 异常 0 / 2448 根
+OK  ks11:G5-双源交叉 | ⚠️ 单源降级(仅 yahoo 存活), 无交叉验证
+OK  ks11:G6-无NaN | 2448 根全部可序列化
+OK  n225:G0-源可达 | 主源 yahoo (yahoo bars=2442); 存活源 yahoo
+OK  n225:G1-数据量 | 拿到 2442 根日K
+OK  n225:G2-日期递增 | 首 2016-11-28 末 2026-11-27
+OK  n225:G3-新鲜度 | 末根 2026-11-27, 容差 7 天
+OK  n225:G4-OHLC合法 | 异常 0 / 2442 根
+OK  n225:G5-双源交叉 | ⚠️ 单源降级(仅 yahoo 存活), 无交叉验证
+OK  n225:G6-无NaN | 2442 根全部可序列化
+
+=== 重试诊断(最多200条) ===
+sh/eastmoney retry1: RemoteDisconnected('Remote end closed connection without response')
+sh/eastmoney retry2: RemoteDisconnected('Remote end closed connection without response')
+sh/eastmoney retry3: RemoteDisconnected('Remote end closed connection without response')
+hsi/eastmoney retry1: RemoteDisconnected('Remote end closed connection without response')
+hsi/eastmoney retry2: RemoteDisconnected('Remote end closed connection without response')
+hsi/eastmoney retry3: RemoteDisconnected('Remote end closed connection without response')
+spx/eastmoney retry1: RemoteDisconnected('Remote end closed connection without response')
+spx/eastmoney retry2: RemoteDisconnected('Remote end closed connection without response')
+spx/eastmoney retry3: RemoteDisconnected('Remote end closed connection without response')
+ndx/eastmoney retry1: RemoteDisconnected('Remote end closed connection without response')
+ndx/eastmoney retry2: RemoteDisconnected('Remote end closed connection without response')
+ndx/eastmoney retry3: RemoteDisconnected('Remote end closed connection without response')
+ks11/eastmoney retry1: RemoteDisconnected('Remote end closed connection without response')
+ks11/eastmoney retry2: RemoteDisconnected('Remote end closed connection without response')
+ks11/eastmoney retry3: RemoteDisconnected('Remote end closed connection without response')
+n225/eastmoney retry1: RemoteDisconnected('Remote end closed connection without response')
+n225/eastmoney retry2: RemoteDisconnected('Remote end closed connection without response')
+n225/eastmoney retry3: RemoteDisconnected('Remote end closed connection without response')
