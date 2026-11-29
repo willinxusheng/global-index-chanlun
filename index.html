@@ -117,7 +117,8 @@ function renderMeta() {
     const cov = window.__eval && window.__eval[CUR];
     fcHtml = '<span>预测 <b style="color:' + (fc.direction === "up" ? "var(--up)" : "var(--down)") + '">' +
       (fc.direction === "up" ? "↑ 向上笔" : "↓ 向下笔") + '</b> band <b>' + fmt(fc.band[0]) + " ~ " + fmt(fc.band[1]) + '</b>' +
-      (cov ? '（回测覆盖 <b>' + Math.round(cov.coverage * 100) + '%</b> / 带宽 ' + cov.mean_width_pct + '%）' : "") + '</span>';
+      (cov ? '（回测覆盖·第10日终值 <b>' + Math.round(cov.coverage * 100) + '%</b> / 带宽 ' + cov.mean_width_pct + '%' +
+        (cov.ensemble_dir_hit != null ? ' / 方向次日同向 ' + Math.round(cov.ensemble_dir_hit * 100) + '%' : "") + '）' : "") + '</span>';
   }
   el("meta").innerHTML =
     '<span>最新 <b>' + last[0] + '</b> 收盘 <b>' + fmt(last[2]) + '</b></span>' +
