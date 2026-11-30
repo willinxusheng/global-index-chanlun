@@ -42,7 +42,9 @@ LAMBDA = 0.94            # RiskMetrics EWMA 衰减
 RES_ACTIVE_DAYS = 12     # 共振簇活跃窗(自然日, 自簇末 pivot 起)
 RES_DECAY = 10           # 偏斜权重线性衰减
 RES_SKEW = 0.4           # 共振偏斜并入方向分的系数
-METHOD = "chan-pivot+ensemble-ewma v2 (res-aware, calibrated/holdout)"
+METHOD = "chan-pivot+ensemble-ewma v3 (res-aware, path-envelope, calibrated/holdout)"
+TARGET_PATH_COV = 0.85   # 路径包络带校准目标(未来10日高低价全落入的比例)
+K_PATH_GRID = [round(0.6 + 0.3 * i, 2) for i in range(20)]  # 路径带 k 网格(带宽更大)
 
 
 def fractal_pivots(bars, k=PIV_K, min_gap=PIV_GAP):
@@ -288,7 +290,11 @@ def evaluate_ab(bars, res_list=None):
             continue
         sc = ensemble_score(win)
         bias = res_bias(res_list, bars[i][0]) if res_list else 0.0
-        states[i] = (st, win[-1][2], a, sg * win[-1][2], sc, bias)
+        # v3 路径包络: 未来10日高低极值(仅评估用, 校准/验证严格隔离)
+        fut = bars[i + 1:i + 1 + HORIZON]
+        hi_p = max(b[3] for b in fut) if len(fut) == HORIZON else None
+        lo_p = min(b[4] for b in fut) if len(fut) == HORIZON else None
+        states[i] = (st, win[-1][2], a, sg * win[-1][2], sc, bias, hi_p, lo_p)
 
     def calibrate(vol_key):
         curve = []
@@ -297,7 +303,7 @@ def evaluate_ab(bars, res_list=None):
             for i in states:
                 if i >= split:
                     continue
-                st, c, a, vol_px, sc, bias = states[i]
+                st, c, a, vol_px, sc, bias, hi_p, lo_p = states[i]
                 lo, hi = band_v1(st, c, states[i][vol_key], sc + RES_SKEW * bias, k)
                 if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi and lo > 0):
                     continue
@@ -316,16 +322,44 @@ def evaluate_ab(bars, res_list=None):
     if k_ewma is None:
         return None
 
+    # ---- v3 路径包络带 k_path: 训练窗(前70%)校准到 TARGET_PATH_COV ----
+    def calib_path():
+        best = None
+        for kp in K_PATH_GRID:
+            h = t = 0
+            for i in states:
+                if i >= split:
+                    continue
+                st, c, a, vol_px, sc, bias, hp, lp = states[i]
+                if hp is None or lp is None:
+                    continue
+                s_eff = clamp(sc + RES_SKEW * bias, -1.3, 1.3)
+                lo, hi = band_v1(st, c, vol_px, s_eff, kp)
+                if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi and lo > 0):
+                    continue
+                t += 1
+                if lo <= lp and hp <= hi:
+                    h += 1
+            cov = h / t if t else 0
+            err = abs(cov - TARGET_PATH_COV)
+            if best is None or err < best[0]:
+                best = (err, kp, cov)
+        return best if best else (None, None, None)
+
+    _, k_path, path_train_cov = calib_path()
+
     v2h = v2s = v0h = v0s = 0
     v1h = v1s = abh = abs_ = 0
-    v2w, v0w, v1w, abw = [], [], [], []
+    ph = ps = 0              # 路径包络带 holdout
+    pterm_hit = 0            # 路径带同时框住终值的次数
+    v2w, v0w, v1w, abw, pw = [], [], [], [], []
     dir_sweep = {h: [0, 0] for h in (1, 3, 5, 10)}      # |sc|>=0.6 样本: [hits, n]
     res_dir = [0, 0]                                     # |bias|>=0.3 样本 10 日方向
     all_dir = [0, 0]                                     # 全样本 10 日方向基线
     for i in states:
         if i < split:
             continue
-        st, c, a, vol_px, sc, bias = states[i]
+        st, c, a, vol_px, sc, bias, hi_p, lo_p = states[i]
         fut = bars[i + 1:i + 1 + HORIZON]
         sc_eff = clamp(sc + RES_SKEW * bias, -1.3, 1.3)
         for h in dir_sweep:
@@ -354,6 +388,16 @@ def evaluate_ab(bars, res_list=None):
             v2s += 1
             v2w.append(hi2 / lo2 - 1)
             v2h += hit_terminal(lo2, hi2, bars, i)
+        # 路径包络带(外层, 用 k_path)
+        if k_path is not None and hi_p is not None and lo_p is not None:
+            plo, phi = band_v1(st, c, vol_px, sc_eff, k_path)
+            if math.isfinite(plo) and math.isfinite(phi) and plo < phi and plo > 0:
+                ps += 1
+                pw.append(phi / plo - 1)
+                if plo <= lo_p and hi_p <= phi:
+                    ph += 1
+                    if plo <= bars[i + HORIZON][2] <= phi:
+                        pterm_hit += 1
         if oka:
             abs_ += 1
             abw.append(hia / loa - 1)
@@ -385,11 +429,17 @@ def evaluate_ab(bars, res_list=None):
         "res_dir_hit": round(res_dir[0] / res_dir[1], 4) if res_dir[1] else None,
         "res_dir_n": res_dir[1],
         "all_dir_hit": round(all_dir[0] / all_dir[1], 4) if all_dir[1] else None,
+        # v3 路径包络带(新增信息维度)
+        "k_path": k_path,
+        "path_train_cov": round(path_train_cov, 4) if path_train_cov is not None else None,
+        "path_coverage": round(ph / ps, 4) if ps else None,
+        "path_width_pct": round(sum(pw) / len(pw) * 100, 2) if pw else None,
+        "path_samples": ps,
     }
     return out
 
 
-def forecast(bars, k, res_list=None):
+def forecast(bars, k, res_list=None, k_path=None):
     """只吃历史。返回 forecast dict 或 None(结构不足)。"""
     win = bars[-260:]
     if len(win) < 60:
@@ -406,9 +456,16 @@ def forecast(bars, k, res_list=None):
     lo, hi = band_v1(st, win[-1][2], sg * win[-1][2], s_eff, k)
     if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi and lo > 0):
         return None
+    # v3 路径包络带(外层): 未来10日高低价大概率落入此区间
+    path_band = None
+    if k_path is not None:
+        plo, phi = band_v1(st, win[-1][2], sg * win[-1][2], s_eff, k_path)
+        if math.isfinite(plo) and math.isfinite(phi) and plo < phi and plo > 0:
+            path_band = [round(plo, 4), round(phi, 4)]
     return {
         "direction": st["direction"],
         "band": [round(lo, 4), round(hi, 4)],
+        "path_band": path_band,
         "levels": build_levels(st),
         "horizon": HORIZON,
         "last_pivot": {"date": win[st["idx"]][0], "type": st["ptype"], "price": round(st["p_px"], 4)},
@@ -442,7 +499,7 @@ def main():
             print("  ❌ " + key + ": 样本/结构不足, 无法完成校准")
             fatal = True
             continue
-        f = forecast(bars, ev["k_ewma"], res_map.get(key))
+        f = forecast(bars, ev["k_ewma"], res_map.get(key), ev.get("k_path"))
         ok = g7_check(f)
         print(("  ✅ " if ok else "  ❌ ") + key + ":G7 | " +
               ("方向=%s band=%s 中枢=%s 集成分=%s 共振偏斜=%s k=%s" % (
@@ -467,10 +524,13 @@ def main():
             ev["dir_sweep"].get("10"), ev.get("all_dir_hit")))
         print("    共振条件化10日方向: %s (n=%s, |bias|>=0.3 样本) | 校准窗 %.0f%% @k=%s" % (
             ev.get("res_dir_hit"), ev.get("res_dir_n"), ev["cal_train_coverage"] * 100, ev["k_ewma"]))
+        print("    路径包络带(holdout): 包络 %.0f%%/带宽 %.2f%% (k=%s, n=%s) vs 终值带仅包络路径见 eval" % (
+            (ev.get("path_coverage") or 0) * 100, ev.get("path_width_pct") or 0,
+            ev.get("k_path"), ev.get("path_samples")))
 
-    payload["forecast_meta"] = {"version": "v2", "horizon": HORIZON, "method": METHOD,
+    payload["forecast_meta"] = {"version": "v3", "horizon": HORIZON, "method": METHOD,
                                 "target_coverage": TARGET_COV, "lambda": LAMBDA,
-                                "res_skew": RES_SKEW,
+                                "res_skew": RES_SKEW, "target_path_coverage": TARGET_PATH_COV,
                                 "evaluated_at": payload["generated_at"]}
     if fatal:
         print("REAL_EXIT=1 预测契约未全过, 不改写 indices.json")

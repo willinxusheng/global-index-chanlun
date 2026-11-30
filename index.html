@@ -234,6 +234,7 @@
     <span class="divider"></span>
     <span class="tlabel">图层</span>
     <button class="chip on" data-layer="forecast">预测区间</button>
+    <button class="chip on" data-layer="path">路径包络</button>
     <button class="chip on" data-layer="nested">区间套</button>
     <span class="help">底部总览条可点击快速跳转</span>
   </div>
@@ -245,7 +246,8 @@
   <div class="legend">
     <span><span class="sw" style="background:var(--up)"></span>上涨</span>
     <span><span class="sw" style="background:var(--down)"></span>下跌</span>
-    <span><span class="sw" style="background:#58a6ff55"></span>预测概率带（未来10交易日）</span>
+    <span><span class="sw" style="background:#58a6ff55"></span>终值概率带（第10日收盘）</span>
+    <span><span class="sw" style="background:#39c5cf44"></span>路径包络（10日高低价区间）</span>
     <span><span class="sw" style="background:#bc8cff44"></span>区间套·周线带</span>
     <span><span class="sw" style="background:#bc8cff88"></span>区间套·日线带（嵌套收窄）</span>
     <span><span class="sw" style="background:var(--amber)"></span>Fibonacci / 中枢价位</span>
@@ -276,7 +278,7 @@ const OV_TOP = 548, OV_BOT = 616, XL_Y = 642;
 const PLOT_L = PL, PLOT_R = W - PR;
 const MIN_VIEW = 15, DEF_VIEW = 250;
 
-let DATA = null, CUR = "sh", RANGE = 250, TYPE = "candle", FCAST = true, NESTED = true;
+let DATA = null, CUR = "sh", RANGE = 250, TYPE = "candle", FCAST = true, NESTED = true, PATHBAND = true;
 let VIEW = null, PAN = null;
 const fmt = n => Number(n).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
 const el = id => document.getElementById(id);
@@ -383,6 +385,10 @@ function renderMeta() {
       c3 += '<div style="color:var(--muted);font-size:10px;margin-top:3px;">终值覆盖 <b class="tnum">' + Math.round(cov.coverage * 100) + '%</b> / 带宽 <b class="tnum">' + cov.mean_width_pct + '%</b>' +
         (cov.ensemble_dir_hit != null ? ' / 次日同向 <b class="tnum">' + Math.round(cov.ensemble_dir_hit * 100) + '%</b>' : "") + '</div>';
     }
+    if (fc.path_band) {
+      c3 += '<div style="color:#39c5cf;font-size:10px;margin-top:2px;">路径包络 <b class="tnum">' + fmt(fc.path_band[0]) + '~' + fmt(fc.path_band[1]) + '</b>' +
+        (cov && cov.path_coverage != null ? ' (包络覆盖 <b class="tnum">' + Math.round(cov.path_coverage * 100) + '%</b>)' : '') + '</div>';
+    }
   } else { c3 += '<span style="color:var(--muted-2)">结构不足</span>'; }
   c3 += '</div></div>';
 
@@ -435,9 +441,10 @@ function render() {
 
   const fc = idx.forecast;
   const showF = FCAST && fc && e === n - 1;
+  const showP = PATHBAND && fc && fc.path_band && e === n - 1;
   const nsCur = idx.nested;
   const showN = NESTED && nsCur && e === n - 1;
-  const horizon = showF ? fc.horizon : 0;
+  const horizon = (showF || showP) ? fc.horizon : 0;
   const slot = (PLOT_R - PLOT_L) / ((e - s + 1) + horizon);
   const xC = i => PLOT_L + (i - s + 0.5) * slot;
 
@@ -446,6 +453,9 @@ function render() {
   if (showF) {
     const fvals = [fc.band[0], fc.band[1], ...(fc.levels || []).map(l => l.price)];
     hi = Math.max(hi, ...fvals); lo = Math.min(lo, ...fvals);
+  }
+  if (showP) {
+    hi = Math.max(hi, fc.path_band[1]); lo = Math.min(lo, fc.path_band[0]);
   }
   if (showN) {
     const nvals = [nsCur.band[0], nsCur.band[1], ...(nsCur.l1_band || []), ...(nsCur.l2_band || [])];
@@ -469,6 +479,10 @@ function render() {
   gN.appendChild(svgEl("stop", { offset: "0%", "stop-color": "#bc8cff", "stop-opacity": "0.28" }));
   gN.appendChild(svgEl("stop", { offset: "100%", "stop-color": "#bc8cff", "stop-opacity": "0.09" }));
   defs.appendChild(gN);
+  const gP = svgEl("linearGradient", { id: "gPath", x1: "0", y1: "0", x2: "0", y2: "1" });
+  gP.appendChild(svgEl("stop", { offset: "0%", "stop-color": "#39c5cf", "stop-opacity": "0.16" }));
+  gP.appendChild(svgEl("stop", { offset: "100%", "stop-color": "#39c5cf", "stop-opacity": "0.04" }));
+  defs.appendChild(gP);
   svg.appendChild(defs);
 
   const chart = el("chart"); chart.innerHTML = ""; chart.appendChild(svg);
@@ -476,7 +490,7 @@ function render() {
 
   const mono = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
   // 预测区背景（未来区）
-  if (showF) {
+  if (showF || showP) {
     const zx = xC(n - 1) + slot * 0.5;
     svg.appendChild(svgEl("rect", { x: zx, width: Math.max(PLOT_R - zx, 1), y: PRICE_TOP, height: PRICE_BOT - PRICE_TOP, fill: "#58a6ff08" }));
   }
@@ -516,6 +530,16 @@ function render() {
     const pts = [];
     for (let i = s; i <= e; i++) pts.push(xC(i).toFixed(1) + "," + yP(bars[i][2]).toFixed(1));
     svg.appendChild(svgEl("polyline", { points: pts.join(" "), fill: "none", stroke: "#58a6ff", "stroke-width": 1.4, "stroke-linejoin": "round" }));
+  }
+
+  // v3 路径包络带(外层, 青色): 未来10日高低价大概率落入此区间
+  if (showP) {
+    const zx = xC(n - 1) + slot * 0.5, zr = PLOT_R;
+    const pb = fc.path_band;
+    svg.appendChild(svgEl("rect", { x: zx, width: Math.max(zr - zx, 1), y: yP(pb[1]), height: Math.max(yP(pb[0]) - yP(pb[1]), 2), fill: "url(#gPath)", stroke: "#39c5cf77", "stroke-width": 1, "stroke-dasharray": "4 2" }));
+    // 标签放底边内侧, 避开周线带(顶边)与斐波那契价位标签(右侧)
+    const pt = svgEl("text", { x: zx + 4, y: yP(pb[0]) - 3, fill: "#39c5cf", "font-size": 9, "font-family": mono });
+    pt.textContent = "路径包络 ±10日"; svg.appendChild(pt);
   }
 
   if (showF) {
@@ -737,6 +761,7 @@ document.querySelectorAll(".chip[data-layer]").forEach(b => b.onclick = () => {
   b.classList.toggle("on");
   const on = b.classList.contains("on");
   if (b.dataset.layer === "forecast") FCAST = on;
+  if (b.dataset.layer === "path") PATHBAND = on;
   if (b.dataset.layer === "nested") NESTED = on;
   render();
 });
