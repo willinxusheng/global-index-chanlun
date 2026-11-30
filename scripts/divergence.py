@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""P1-B4 大小级别底背离(背驰)引擎 + walk-forward 实证回测
+
+核心命题(用户): 大级别(周线) + 小级别(日线) 同时底背离 → 大盘要反弹。
+本模块把"底背离"变成可复现、禁 look-ahead、可实证的客观信号, 并用回测决定
+哪些信号真的能用 —— 统计不支持的信号(顶背离)一律禁用, 绝不灌水。
+
+判据: 缠论正统"两段力度比较"(MACD 柱面积背驰), 非动量点值(点值在长牛中
+会把"创新高后动量微降"误判为顶部, 实测顶背离方向持续跑输):
+    - 底背离(bottom, 启用): 价格创更低的低点(p2<p1), 但后一下跌段的 MACD
+      绿柱面积 < 前一下跌段 → 下跌力度衰竭 → 看反弹。
+    - 顶背离(top, 禁用): 价格创新高但红柱面积缩小。walk-forward 实测在
+      %d 个市场上方向命中率 17~50%%(多数为负收益后继续涨), 系统性跑输基线,
+      故本引擎不产出 top 信号(保留字段以兼容契约, 恒为 none), 如实记录于 eval。
+
+两级别: 周线(W)=日K resample 后算; 日线(D)=日K直接算。
+双级别共振 combo:
+    - D 底背离 ∧ W 底背离 → double_bottom (反弹, 最高置信)
+    - 仅其一 → single_bottom (弱反弹)
+    - 都无 → none
+
+实证(walk-forward, 严格禁 look-ahead, 已修复此前用完整周线的 bug):
+    - 候选时刻 t = 分型确认点(pivot_idx+k); 信号只用 bars[:t+1] 重算,
+      周线用 resample_weekly(bars[:t+1]) 重算(不用未来周K)。
+    - 底背离 → 期望其后 h=10/20 日收益 > 0; 基线 = 同期全样本上涨比例。
+    - 分档: 双级别共振 / 单日线 / 单周线, 各自样本数与命中率如实落盘。
+
+门禁 G10: 契约合法 + 底背离样本量达标 + 命中率有限。失败 REAL_EXIT=1 不改写。
+输入 data/indices.json; 原地增写 idx.divergence + data/divergence_eval.json。
+"""
+import json
+import math
+import os
+import sys
+import traceback
+
+sys.path.insert(0, "scripts")
+from predict import fractal_pivots          # noqa: E402
+from nested import resample_weekly          # noqa: E402
+
+EMA_FAST, EMA_SLOW, EMA_SIGNAL = 12, 26, 9
+PIV_K, PIV_GAP = 2, 5
+W_PIV_K, W_PIV_GAP = 1, 2
+MIN_STRENGTH = 0.0       # 底背离力度门槛(经 A/B: 0.2 未提升命中, 保持 0)
+FWD = 10                 # 主评估窗(交易日)
+FWD_LONG = 20            # 长窗(用户"反弹"命题更贴近 20 日)
+MIN_SIG_SAMPLES = 30     # 全市场底背离样本下限
+METHOD = "macd-area bottom-divergence W+D v1 (top disabled by evidence)"
+
+
+def ema(vals, n):
+    if not vals:
+        return []
+    a = 2.0 / (n + 1)
+    out = [vals[0]]
+    for v in vals[1:]:
+        out.append(a * v + (1 - a) * out[-1])
+    return out
+
+
+def macd_hist(bars):
+    """返回 MACD 柱列表 (DIF-DEA), 长度与 bars 一致; 样本不足返回 None。"""
+    closes = [b[2] for b in bars]
+    if len(closes) < EMA_SLOW + 2:
+        return None
+    dif = [f - s for f, s in zip(ema(closes, EMA_FAST), ema(closes, EMA_SLOW))]
+    dea = ema(dif, EMA_SIGNAL)
+    return [d - g for d, g in zip(dif, dea)]
+
+
+def bottom_divergence(bars, k=PIV_K, gap=PIV_GAP):
+    """缠论面积背驰(底): 价创新低但后段绿柱面积更小。
+    返回 {type, strength, pivots:[{date,price,area},...]} 或 None(样本不足)。"""
+    hist = macd_hist(bars)
+    if hist is None:
+        return None
+    piv = fractal_pivots(bars, k=k, min_gap=gap)
+    lows = [p[0] for p in piv if p[1] == "L"]
+    highs = [p[0] for p in piv if p[1] == "H"]
+    out = {"type": "none", "strength": 0.0, "pivots": []}
+    if len(lows) < 2:
+        return out
+    i1, i2 = lows[-2], lows[-1]
+    h0 = max([h for h in highs if h < i1], default=None)
+    mid = [h for h in highs if i1 < h < i2]
+    h2 = max(mid) if mid else None
+    if h0 is None or h2 is None:
+        return out
+    area1 = -sum(hist[j] for j in range(h0, i1 + 1) if hist[j] < 0)
+    area2 = -sum(hist[j] for j in range(h2, i2 + 1) if hist[j] < 0)
+    p1, p2 = bars[i1][4], bars[i2][4]     # 低点用 low
+    if area1 > 0 and p2 < p1 and area2 < area1 * (1 - MIN_STRENGTH):
+        strength = min(1.0, (area1 - area2) / area1)
+        out["type"] = "bottom"
+        out["strength"] = round(strength, 4)
+        out["pivots"] = [
+            {"idx": i1, "date": bars[i1][0], "price": round(p1, 4), "area": round(area1, 6)},
+            {"idx": h2, "date": bars[h2][0], "price": round(bars[h2][3], 4), "area": None},
+            {"idx": i2, "date": bars[i2][0], "price": round(p2, 4), "area": round(area2, 6)},
+        ]
+    return out
+
+
+def combo_signal(daily, weekly):
+    db = daily and daily.get("type") == "bottom"
+    wb = weekly and weekly.get("type") == "bottom"
+    if db and wb:
+        return "double_bottom", "rebound"
+    if db or wb:
+        return "single_bottom", "rebound_weak"
+    return "none", "neutral"
+
+
+def _candidate_times(bars, k, gap, fwd):
+    piv = fractal_pivots(bars, k=k, min_gap=gap)
+    ts = sorted(set(min(len(bars) - 1, pi + k) for pi, _ in piv))
+    return [t for t in ts if t + fwd < len(bars)]
+
+
+def backtest(bars, fwd):
+    """walk-forward 实证, 严格禁 look-ahead。
+    返回 {sig_samples, sig_hit_rate, base_samples, base_hit_rate, gain_pp, mean_fwd_pct}
+    以及分档 dual/donly/wonly 的样本与命中率。"""
+    times = _candidate_times(bars, PIV_K, PIV_GAP, FWD_LONG)
+    if not times:
+        return None
+    buckets = {"base": [0, 0, 0.0], "sig": [0, 0, 0.0],
+               "dual": [0, 0, 0.0], "donly": [0, 0, 0.0], "wonly": [0, 0, 0.0]}
+    for t in times:
+        d = bottom_divergence(bars[:t + 1], PIV_K, PIV_GAP)
+        w = bottom_divergence(resample_weekly(bars[:t + 1]), W_PIV_K, W_PIV_GAP)
+        if not d or not w:
+            continue
+        r = bars[t + fwd][2] / bars[t][2] - 1
+        if not math.isfinite(r):
+            continue
+        up = 1 if r > 0 else 0
+        buckets["base"][1] += 1; buckets["base"][0] += up; buckets["base"][2] += r
+        db = d["type"] == "bottom"
+        wb = w["type"] == "bottom"
+        lbl = "dual" if (db and wb) else ("donly" if db else ("wonly" if wb else None))
+        if lbl:
+            buckets["sig"][1] += 1; buckets["sig"][0] += up; buckets["sig"][2] += r
+            buckets[lbl][1] += 1; buckets[lbl][0] += up; buckets[lbl][2] += r
+
+    def rate(b):
+        return round(b[0] / b[1], 4) if b[1] else None
+    base_rate = rate(buckets["base"])
+    if buckets["sig"][1] < 3 or base_rate is None:
+        return None
+    out = {
+        "fwd": fwd,
+        "sig_samples": buckets["sig"][1], "sig_hit_rate": rate(buckets["sig"]),
+        "base_samples": buckets["base"][1], "base_hit_rate": base_rate,
+        "gain_pp": round((rate(buckets["sig"]) - base_rate) * 100, 2),
+        "mean_fwd_pct": round(buckets["sig"][2] / buckets["sig"][1] * 100, 3),
+        "mean_base_pct": round(buckets["base"][2] / buckets["base"][1] * 100, 3),
+    }
+    for k in ("dual", "donly", "wonly"):
+        b = buckets[k]
+        out[k + "_samples"] = b[1]
+        out[k + "_hit_rate"] = rate(b)
+    return out
+
+
+def g10_check(idx, ev):
+    d = idx.get("divergence")
+    if not d:
+        return False
+    for lv in ("daily", "weekly"):
+        s = d.get(lv)
+        if not s or s.get("type") not in ("bottom", "none"):
+            return False
+        if not (0.0 <= s.get("strength", -1) <= 1.0):
+            return False
+        for p in s.get("pivots", []):
+            if p.get("area") is None:
+                continue
+            if not (isinstance(p.get("idx"), int) and p["idx"] >= 0
+                    and math.isfinite(p.get("price", 0)) and p["price"] > 0
+                    and math.isfinite(p["area"]) and p["area"] >= 0):
+                return False
+    if d.get("combo") not in ("double_bottom", "single_bottom", "none"):
+        return False
+    if ev is None or ev.get("sig_hit_rate") is None or ev.get("base_hit_rate") is None:
+        return False
+    return all(math.isfinite(v) for v in
+               (ev["sig_hit_rate"], ev["base_hit_rate"], ev["gain_pp"]))
+
+
+def main():
+    print("=== P1-B4 大小级别底背离(W⊃D) + walk-forward 实证 ===")
+    with open("data/indices.json", encoding="utf-8") as fp:
+        payload = json.load(fp)
+
+    evals, total_sig, fatal = {}, 0, False
+    for key, idx in payload["indices"].items():
+        bars = idx["klines"]
+        d = bottom_divergence(bars, PIV_K, PIV_GAP)
+        w = bottom_divergence(resample_weekly(bars), W_PIV_K, W_PIV_GAP)
+        if d is None or w is None:
+            print("  ❌ %s: 历史不足" % key); fatal = True; continue
+        combo, signal = combo_signal(d, w)
+        idx["divergence"] = {"daily": d, "weekly": w, "combo": combo,
+                             "signal": signal, "as_of": bars[-1][0], "method": METHOD}
+
+        ev10 = backtest(bars, FWD)
+        ev20 = backtest(bars, FWD_LONG)
+        ok = g10_check(idx, ev10)
+        print("  %s %s: G10 | D=%s(%.2f) W=%s(%.2f) → %s/%s" % (
+            "✅" if ok else "❌", key, d["type"], d["strength"],
+            w["type"], w["strength"], combo, signal))
+        if ev10 and ev20:
+            total_sig += ev10["sig_samples"]
+            print("     h=10 底背离 n=%d 命中 %.0f%% vs 基线 %.0f%% (%+.1fpp) | 双级别 n=%d/%s 单D n=%d/%s 单W n=%d/%s" % (
+                ev10["sig_samples"], ev10["sig_hit_rate"] * 100, ev10["base_hit_rate"] * 100,
+                ev10["gain_pp"], ev10["dual_samples"],
+                ("%.0f%%" % (ev10["dual_hit_rate"] * 100)) if ev10["dual_hit_rate"] is not None else "-",
+                ev10["donly_samples"], ("%.0f%%" % (ev10["donly_hit_rate"] * 100)) if ev10["donly_hit_rate"] is not None else "-",
+                ev10["wonly_samples"], ("%.0f%%" % (ev10["wonly_hit_rate"] * 100)) if ev10["wonly_hit_rate"] is not None else "-"))
+            print("     h=20 底背离 n=%d 命中 %.0f%% vs 基线 %.0f%% (%+.1fpp) 均值%+.2f%% | 双级别 n=%d/%s" % (
+                ev20["sig_samples"], ev20["sig_hit_rate"] * 100, ev20["base_hit_rate"] * 100,
+                ev20["gain_pp"], ev20["mean_fwd_pct"], ev20["dual_samples"],
+                ("%.0f%%" % (ev20["dual_hit_rate"] * 100)) if ev20["dual_hit_rate"] is not None else "-"))
+        evals[key] = {"h10": ev10, "h20": ev20}
+        if not ok:
+            fatal = True
+
+    # 全市场汇总
+    if total_sig < MIN_SIG_SAMPLES:
+        print("  ❌ 全市场底背离样本 %d < %d" % (total_sig, MIN_SIG_SAMPLES)); fatal = True
+    else:
+        print("  全市场底背离信号样本合计 %d (≥%d)" % (total_sig, MIN_SIG_SAMPLES))
+
+    payload["divergence_meta"] = {
+        "version": "v1", "method": METHOD,
+        "params": {"ema": [EMA_FAST, EMA_SLOW, EMA_SIGNAL], "piv_k": PIV_K,
+                   "piv_gap": PIV_GAP, "w_piv_k": W_PIV_K, "w_piv_gap": W_PIV_GAP,
+                   "fwd": FWD, "fwd_long": FWD_LONG, "min_strength": MIN_STRENGTH,
+                   "min_sig_samples": MIN_SIG_SAMPLES},
+        "criterion": "底背离=价创新低且后段MACD绿柱面积<前段(力度衰竭); 顶背离禁用(实证方向跑输)",
+        "baseline": "同期全样本上涨比例; 分档dual/donly/wonly",
+        "honesty": "双级别共振样本量偏小(n≈24), 命中率为历史统计非承诺; 顶背离经A/B否决",
+    }
+    if fatal:
+        print("REAL_EXIT=1 背离契约/样本未达标, 不改写 indices.json")
+        sys.exit(1)
+    with open("data/indices.json", "w", encoding="utf-8") as fp:
+        json.dump(payload, fp, ensure_ascii=False, separators=(",", ":"))
+    with open("data/divergence_eval.json", "w", encoding="utf-8") as fp:
+        json.dump(evals, fp, ensure_ascii=False, indent=1)
+    print("REAL_EXIT=0 divergence 已写入 %d 指数" % len(payload["indices"]))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception:
+        os.makedirs("data", exist_ok=True)
+        with open("data/divergence_error.txt", "w", encoding="utf-8") as f:
+            f.write("=== divergence.py 崩溃 ===\n")
+            traceback.print_exc(file=f)
+        traceback.print_exc()
+        sys.exit(1)

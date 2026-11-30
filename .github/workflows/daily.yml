@@ -26,7 +26,7 @@ jobs:
           python-version: "3.12"
 
       - name: Clean stale diagnostics
-        run: rm -f data/fetch_error.txt data/predict_error.txt data/nested_error.txt data/resonance_error.txt
+        run: rm -f data/fetch_error.txt data/predict_error.txt data/nested_error.txt data/resonance_error.txt data/divergence_error.txt
 
       - name: Fetch 6 indices (gates G0-G6)
         run: python scripts/fetch_indices.py
@@ -61,12 +61,22 @@ jobs:
           if [ $code -ne 0 ] && [ ! -f data/resonance_error.txt ]; then cp /tmp/resonance.log data/resonance_error.txt; fi
           exit $code
 
+      - name: Divergence bottom W⊃D (gate G10)
+        shell: bash
+        run: |
+          set +e
+          python scripts/divergence.py > /tmp/divergence.log 2>&1
+          code=$?
+          tail -40 /tmp/divergence.log
+          if [ $code -ne 0 ] && [ ! -f data/divergence_error.txt ]; then cp /tmp/divergence.log data/divergence_error.txt; fi
+          exit $code
+
       - name: Commit fetch diagnostics on failure
         if: failure()
         run: |
           git config user.name "gic-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for f in data/fetch_error.txt data/predict_error.txt data/nested_error.txt data/resonance_error.txt; do [ -f "$f" ] && git add -f "$f"; done
+          for f in data/fetch_error.txt data/predict_error.txt data/nested_error.txt data/resonance_error.txt data/divergence_error.txt; do [ -f "$f" ] && git add -f "$f"; done
           git diff --cached --quiet || git commit -m "ci: diagnostics [skip ci]"
           git push
 
@@ -74,7 +84,7 @@ jobs:
         run: |
           git config user.name "gic-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f data/indices.json data/forecast_eval.json data/nested_eval.json data/resonance.json
+          git add -f data/indices.json data/forecast_eval.json data/nested_eval.json data/resonance.json data/divergence_eval.json
           git diff --cached --quiet || git commit -m "ci: refresh data"
           git push
 
