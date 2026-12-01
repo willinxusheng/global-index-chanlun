@@ -144,6 +144,8 @@
     box-shadow: 0 10px 26px rgba(0,0,0,.5); backdrop-filter: blur(6px);
   }
   .legend { display: flex; gap: 16px; font-size: 11px; color: var(--muted); margin-top: 10px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--border); }
+  .nested-guide { font-size: 11px; color: var(--muted-2); line-height: 1.7; margin-top: 7px; padding: 8px 11px; background: #bc8cff0a; border: 1px solid #bc8cff22; border-radius: 9px; }
+  .nested-guide b { color: #d2a8ff; }
   .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 
   /* ---------- Resonance ---------- */
@@ -245,7 +247,7 @@
 <div class="sec-title">全球概览 <span class="hint">点击卡片切换市场 · 红涨绿跌 · 迷你走势为近 60 交易日收盘</span></div>
 <div id="overview"></div>
 
-<div class="sec-title">走势详情 <span class="hint">SVG 矢量 · 滚轮缩放 / 拖拽平移 / 双击复位</span></div>
+<div class="sec-title">走势详情 <span class="hint">拖拽平移 · 滚轮缩放 · 触摸板横滑平移 · 总览条拖动/边缘缩放 · 双击复位 · 手机双指捏合</span></div>
 <div class="panel">
   <div class="toolbar">
     <span class="tlabel">区间</span>
@@ -262,7 +264,7 @@
     <button class="chip on" data-layer="forecast">预测区间</button>
     <button class="chip on" data-layer="path">路径包络</button>
     <button class="chip on" data-layer="nested">区间套</button>
-    <span class="help">底部总览条可点击快速跳转</span>
+    <span class="help">总览条：拖窗口移动 · 拖边缘改宽度 · 点空白跳转</span>
   </div>
   <div class="meta-strip" id="meta"></div>
   <div id="chartwrap">
@@ -278,6 +280,7 @@
     <span><span class="sw" style="background:#bc8cff88"></span>区间套·日线带（嵌套收窄）</span>
     <span><span class="sw" style="background:var(--amber)"></span>Fibonacci / 中枢价位</span>
   </div>
+  <div class="nested-guide"><b>区间套读法</b>：紫色外带 = <b>周线级</b>转折可能落下的「价格 × 时间窗」；窗内更窄的深紫小带 = <b>日线级</b>收窄（区间套）。<b>先看外带定大区间</b>，价格进入外带后，<b>用内带收窄确认转折临近</b>——嵌套越窄、标签收窄%越高，转折点越集中、该窗口置信越高。报价落在重叠区时，结合"底背离雷达"（动能是否衰竭）判断方向。</div>
 </div>
 
 <div class="panel" id="resonance" style="display:none;">
@@ -641,8 +644,16 @@ function render() {
     const l1b = nsCur.level === "D" || nsCur.level === "M" ? nsCur.l1_band : nsCur.band;
     if (l1b) {
       svg.appendChild(svgEl("rect", { x: zx, width: Math.max(zr - zx, 1), y: yP(l1b[1]), height: Math.max(yP(l1b[0]) - yP(l1b[1]), 2), fill: "url(#gNest)", stroke: "#bc8cff66", "stroke-width": 1 }));
+      const nested2 = (nsCur.level === "D" || nsCur.level === "M") && (nsCur.l2_band || nsCur.band);
       const nt1 = svgEl("text", { x: zx + 4, y: yP(l1b[1]) - 3, fill: "#bc8cff", "font-size": 10 });
-      nt1.textContent = "周线带"; svg.appendChild(nt1);
+      if (nested2) {
+        const w1 = l1b[0] - l1b[1], w2b = nsCur.l2_band || nsCur.band;
+        const narrow = w1 > 0 ? Math.round((1 - Math.abs(w2b[0] - w2b[1]) / w1) * 100) : 0;
+        nt1.textContent = "周线带 ⊃ 日线带 · 收窄" + Math.max(0, narrow) + "%";
+      } else {
+        nt1.textContent = "周线带 ±" + nsCur.window_days + "日";
+      }
+      svg.appendChild(nt1);
     }
     if (nsCur.level === "D" || nsCur.level === "M") {
       const l2b = nsCur.l2_band || nsCur.band;
@@ -693,7 +704,12 @@ function render() {
     if (PAN) return;
     const r = svg.getBoundingClientRect();
     const px = (ev.clientX - r.left) / r.width * W;
-    if (inOverview(ev.clientY)) { xhair.setAttribute("visibility", "hidden"); yhair.setAttribute("visibility", "hidden"); ytag.setAttribute("visibility", "hidden"); tip.style.display = "none"; return; }
+    if (inOverview(ev.clientY)) { xhair.setAttribute("visibility", "hidden"); yhair.setAttribute("visibility", "hidden"); ytag.setAttribute("visibility", "hidden"); tip.style.display = "none";
+      const [opx] = xy(ev);
+      const m = ovEdge(opx, bars.length);
+      svg.style.cursor = m === "L" || m === "R" ? "ew-resize" : (m === "M" ? "grab" : "pointer");
+      return; }
+    svg.style.cursor = "";
     const i = Math.round(s + (px - PLOT_L) / slot - 0.5);
     if (i < s || i > e || px < PLOT_L) { xhair.setAttribute("visibility", "hidden"); yhair.setAttribute("visibility", "hidden"); ytag.setAttribute("visibility", "hidden"); tip.style.display = "none"; return; }
     const ypx = yP(bars[i][2]);
@@ -711,38 +727,122 @@ function render() {
     if (ty + 112 > wr.height) ty -= 125;
     tip.style.left = tx + "px"; tip.style.top = ty + "px";
   });
-  svg.addEventListener("mouseleave", () => { xhair.setAttribute("visibility", "hidden"); yhair.setAttribute("visibility", "hidden"); ytag.setAttribute("visibility", "hidden"); tip.style.display = "none"; });
+  svg.addEventListener("mouseleave", () => { xhair.setAttribute("visibility", "hidden"); yhair.setAttribute("visibility", "hidden"); ytag.setAttribute("visibility", "hidden"); tip.style.display = "none"; svg.style.cursor = ""; });
+
+  // ---- 交互: 主图拖拽平移 / 滚轮锚点缩放 / 触摸板横滑平移 / 总览条刷选 / 双指捏合 ----
+  const pointers = new Map();
+  let pinch0 = null;
+  let dragOn = false;
+  const xy = ev => {
+    const r = svg.getBoundingClientRect();
+    return [(ev.clientX - r.left) / r.width * W, (ev.clientY - r.top) / r.height * H];
+  };
+  const setView = (ns, ne, nn) => {
+    let len = Math.round(ne - ns + 1);
+    len = Math.max(MIN_VIEW, Math.min(nn, len));
+    let s0 = Math.round(ns);
+    if (s0 < 0) s0 = 0;
+    if (s0 + len - 1 > nn - 1) s0 = nn - len;
+    VIEW = [s0, s0 + len - 1];
+  };
+  const ovEdge = (px, nn) => {
+    const ovS = (PLOT_R - PLOT_L) / nn;
+    const wx1 = PLOT_L + VIEW[0] * ovS, wx2 = PLOT_L + (VIEW[1] + 1) * ovS;
+    const E = Math.max(6, ovS * 2);
+    if (Math.abs(px - wx1) <= E) return "L";
+    if (Math.abs(px - wx2) <= E) return "R";
+    return px > wx1 && px < wx2 ? "M" : "J";
+  };
 
   svg.addEventListener("wheel", ev => {
     ev.preventDefault();
-    const r = svg.getBoundingClientRect();
-    const px = (ev.clientX - r.left) / r.width * W;
+    const [px] = xy(ev);
+    const n = bars.length;
+    if (Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) {
+      const d = Math.round(ev.deltaX / 53);
+      setView(VIEW[0] + d, VIEW[1] + d, n); render(); return;
+    }
     const frac = Math.max(0, Math.min(1, (px - PLOT_L) / (PLOT_R - PLOT_L)));
     const len = VIEW[1] - VIEW[0] + 1;
     const nl = Math.max(MIN_VIEW, Math.min(len, Math.round(len * (ev.deltaY > 0 ? 1.25 : 0.8))));
     const anchor = VIEW[0] + frac * len;
-    let ns = Math.round(anchor - frac * nl), ne = ns + nl - 1;
-    if (ns < 0) { ns = 0; ne = nl - 1; }
-    if (ne >= n) { ne = n - 1; ns = Math.max(0, ne - nl + 1); }
-    VIEW = [ns, ne]; render();
+    setView(anchor - frac * nl, anchor + (1 - frac) * nl - 1, n);
+    render();
   }, { passive: false });
 
   svg.addEventListener("pointerdown", ev => {
-    if (ev.button !== 0 || !inOverview(ev.clientY)) return;
-    PAN = { view: VIEW.slice() };
-    svg.classList.add("panning");
-    svg.setPointerCapture(ev.pointerId);
-    const bars2 = curBars(), nn = bars2.length;
-    const r = svg.getBoundingClientRect();
-    const px = (ev.clientX - r.left) / r.width * W;
-    const frac = Math.max(0, Math.min(1, (px - PLOT_L) / (PLOT_R - PLOT_L)));
-    const len = VIEW[1] - VIEW[0] + 1;
-    const c = Math.round(frac * nn);
-    const ns = Math.max(0, Math.min(nn - len, c - Math.round(len / 2)));
-    VIEW = [ns, ns + len - 1]; render();
+    ev.preventDefault();
+    const [px, py] = xy(ev);
+    pointers.set(ev.pointerId, { x: px, y: py });
+    if (pointers.size === 2) {
+      const pts = [...pointers.values()];
+      pinch0 = { dist: Math.max(1, Math.abs(pts[0].x - pts[1].x)), view0: VIEW.slice(),
+                 midFrac: Math.max(0, Math.min(1, ((pts[0].x + pts[1].x) / 2 - PLOT_L) / (PLOT_R - PLOT_L))) };
+      PAN = null; return;
+    }
+    const n = bars.length;
+    if (py >= OV_TOP - 14 && py <= OV_BOT + 10) {
+      const mode = ovEdge(px, n);
+      if (mode === "J") {
+        const len = VIEW[1] - VIEW[0] + 1;
+        const c = Math.round((px - PLOT_L) / ((PLOT_R - PLOT_L) / n));
+        setView(c - Math.round(len / 2), c - Math.round(len / 2) + len - 1, n);
+        render();
+      }
+      PAN = { mode, x0: px, view0: VIEW.slice(), n };
+    } else if (px >= PLOT_L && px <= PLOT_R && py >= PT && py <= VOL_BOT) {
+      PAN = { mode: "P", x0: px, view0: VIEW.slice(), n };
+      svg.classList.add("panning");
+    } else {
+      pointers.delete(ev.pointerId);
+      return;
+    }
+    // 关键: render() 会重建 svg(innerHTML清空), pointer capture 随旧节点销毁 →
+    // 拖拽监听必须挂 window, 否则平移只能动一步就断
+    if (dragOn) return;
+    dragOn = true;
+    const onMove = e2 => {
+      if (!pointers.has(e2.pointerId)) return;
+      const [qx, qy] = xy(e2);
+      pointers.set(e2.pointerId, { x: qx, y: qy });
+      if (pointers.size === 2 && pinch0) {
+        const pts = [...pointers.values()];
+        const dist = Math.max(1, Math.abs(pts[0].x - pts[1].x));
+        const nn = bars.length;
+        const len0 = pinch0.view0[1] - pinch0.view0[0] + 1;
+        const nl = Math.max(MIN_VIEW, Math.min(nn, Math.round(len0 * (pinch0.dist / dist))));
+        const anchor = pinch0.view0[0] + pinch0.midFrac * len0;
+        setView(anchor - pinch0.midFrac * nl, anchor + (1 - pinch0.midFrac) * nl - 1, nn);
+        render(); return;
+      }
+      if (!PAN) return;
+      const nn = PAN.n;
+      const ovS = (PLOT_R - PLOT_L) / nn;
+      const dOv = Math.round((qx - PAN.x0) / ovS);
+      if (PAN.mode === "P") {
+        const slot = (PLOT_R - PLOT_L) / (PAN.view0[1] - PAN.view0[0] + 1);
+        const db = Math.round((qx - PAN.x0) / slot);
+        setView(PAN.view0[0] - db, PAN.view0[1] - db, nn); render();
+      } else if (PAN.mode === "M") {
+        setView(PAN.view0[0] + dOv, PAN.view0[1] + dOv, nn); render();
+      } else if (PAN.mode === "L") {
+        setView(Math.min(PAN.view0[1] - MIN_VIEW + 1, PAN.view0[0] + dOv), PAN.view0[1], nn); render();
+      } else if (PAN.mode === "R") {
+        setView(PAN.view0[0], Math.max(PAN.view0[0] + MIN_VIEW - 1, PAN.view0[1] + dOv), nn); render();
+      }
+    };
+    const onUp = e2 => {
+      pointers.delete(e2.pointerId);
+      if (pointers.size < 2) pinch0 = null;
+      if (pointers.size === 0) { PAN = null; dragOn = false; }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
   });
-  svg.addEventListener("pointerup", () => { PAN = null; svg.classList.remove("panning"); });
-  svg.addEventListener("pointercancel", () => { PAN = null; svg.classList.remove("panning"); });
   svg.addEventListener("dblclick", () => { resetView(); render(); });
 
   const closes = bars.map(b => b[2]);
@@ -754,6 +854,10 @@ function render() {
   svg.appendChild(svgEl("polyline", { points: ovPts, fill: "none", stroke: "#388bfd88", "stroke-width": 1 }));
   const wx1 = PLOT_L + s * ovS, wx2 = PLOT_L + (e + 1) * ovS;
   svg.appendChild(svgEl("rect", { x: wx1, width: Math.max(wx2 - wx1, 2), y: OV_TOP, height: OV_BOT - OV_TOP, fill: "#58a6ff1c", stroke: "#58a6ff", "stroke-width": 1, rx: 2 }));
+  // 窗口左右边缘 grip 手柄(可拖拽缩放窗口宽度)
+  [wx1, wx2].forEach(wx => {
+    svg.appendChild(svgEl("rect", { x: wx - 2.5, width: 5, y: OV_TOP + 4, height: OV_BOT - OV_TOP - 8, fill: "#58a6ff", rx: 2, opacity: 0.6 }));
+  });
 }
 
 function renderResonance(res) {
