@@ -190,6 +190,30 @@
   .dv-bar > i { display: block; height: 100%; background: #f0524d; border-radius: 3px; }
   .dv-note { font-size: 10px; color: var(--muted-2); line-height: 1.7; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
 
+  /* 实战操作建议 */
+  .pb-today { border-radius: 12px; padding: 15px 18px; margin: 4px 0 14px; border: 1px solid var(--border-hi); background: linear-gradient(150deg, #16233a 0%, #111826 72%); position: relative; overflow: hidden; }
+  .pb-today::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+  .pb-today.defensive::before { background: #24b273; }
+  .pb-today.observe::before { background: var(--amber); }
+  .pb-today.attack::before { background: #f0524d; }
+  .pb-today .pb-tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 6px; background: #1f6feb22; color: var(--accent); border: 1px solid #58a6ff55; margin-bottom: 9px; }
+  .pb-today.defensive .pb-tag { background: #24b27318; color: #4fd39a; border-color: #24b27355; }
+  .pb-today.observe .pb-tag { background: #e3b34118; color: #f0cc6a; border-color: #e3b34155; }
+  .pb-today.attack .pb-tag { background: #f0524d18; color: #ff8b86; border-color: #f0524d55; }
+  .pb-today h3 { font-size: 17px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+  .pb-today .pb-why { font-size: 12px; color: var(--muted); line-height: 1.7; margin-bottom: 12px; }
+  .pb-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+  .pb-step { background: #0c121c; border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; }
+  .pb-step .lb { font-size: 10px; color: var(--muted-2); margin-bottom: 4px; }
+  .pb-step .vl { font-size: 12px; color: var(--text); line-height: 1.5; font-weight: 500; }
+  .pb-rules { width: 100%; border-collapse: collapse; font-size: 11px; margin: 4px 0; }
+  .pb-rules th, .pb-rules td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--border); vertical-align: top; line-height: 1.5; }
+  .pb-rules th { color: var(--muted); font-weight: 600; background: #0e1420; }
+  .pb-rules td.sig { color: var(--text); }
+  .pb-rules td.act { color: #f0cc6a; font-weight: 500; }
+  .pb-caution { margin-top: 12px; padding: 10px 13px; border-radius: 9px; background: #f0524d0d; border: 1px solid #f0524d33; font-size: 11px; color: var(--muted); line-height: 1.8; }
+  .pb-caution b { color: #ff8b86; }
+
   .foot { color: var(--muted-2); font-size: 11px; margin-top: 18px; text-align: center; line-height: 1.8; }
   .err { color: var(--amber); padding: 30px; text-align: center; }
 
@@ -203,7 +227,7 @@
     #overview { grid-template-columns: repeat(2, 1fr); }
     .meta-strip { grid-template-columns: repeat(2, 1fr); }
     .res-kpis { grid-template-columns: 1fr; }
-    .div-kpis, .dv-grid { grid-template-columns: 1fr; }
+    .div-kpis, .dv-grid, .pb-steps { grid-template-columns: 1fr; }
     header { flex-direction: column; align-items: flex-start; }
     .hdr-right { margin-left: 0; align-items: flex-start; }
     .hdr-badges { justify-content: flex-start; }
@@ -300,6 +324,14 @@
   <div class="dv-note" id="dv_note"></div>
 </div>
 
+<div class="panel" id="playbook" style="display:none;">
+  <div class="sec-title" style="margin:0 0 4px;">实战操作建议 <span class="hint">每天按当日信号自动生成 · 共振择时 → 背离验动能 → 区间套定位置 → 仓位纪律 · 方向由你逆向判断</span></div>
+  <div id="pb_today"></div>
+  <div class="sec-title" style="margin:14px 0 4px;">信号组合 → 动作对照表 <span class="hint">从上往下看，命中多条取最上面（最强）那条</span></div>
+  <table class="pb-rules" id="pb_rules"></table>
+  <div class="pb-caution" id="pb_caution"></div>
+</div>
+
 <div class="foot">
   数据源：东方财富 → 腾讯 → Yahoo 三源降级 · 门禁 G0–G10 · CI 独家写盘 · 每交易日 18:35 更新<br>
   本看板为量化研究与统计验证用途，所有概率带与共振信号均基于历史回溯，不构成任何投资建议。
@@ -334,6 +366,7 @@ function resetView() {
 }
 function selectMarket(key) {
   CUR = key; resetView(); renderTabs(); renderOverview(); render();
+  if (window.__res !== undefined) renderPlaybook(window.__res, window.__dvEval);
 }
 
 function renderTabs() {
@@ -1016,6 +1049,115 @@ function renderDivergence(dvEval) {
     '背离确认存在滞后（分型需左右各 k 根确认），为统计属性非实时交易信号；本看板不构成投资建议。';
 }
 
+function renderPlaybook(res, dvEval) {
+  if (!DATA) return;
+  window.__res = res; window.__dvEval = dvEval;
+  el("playbook").style.display = "";
+  const keys = Object.keys(DATA.indices);
+
+  // —— 读取当日信号 ——
+  const act = (res && res.active) || [];
+  const topAct = act.filter(a => a.type === "H");
+  const botAct = act.filter(a => a.type === "L");
+  let nDual = 0, nSingle = 0;
+  keys.forEach(k => {
+    const c = DATA.indices[k].divergence && DATA.indices[k].divergence.combo;
+    if (c === "double_bottom") nDual++;
+    else if (c === "single_bottom") nSingle++;
+  });
+  // 当前市场的区间套嵌套带（价位窗来自 indices.json 的 nested）
+  const curNested = DATA.indices[CUR] && DATA.indices[CUR].nested;
+
+  // —— 决策：共振择时 → 背离验动能 → 区间套定位 ——
+  // 优先级从高到低，取第一个命中
+  let mode, title, why, steps;
+  if (topAct.length && botAct.length) {
+    mode = "defensive";
+    title = "信号分歧 · 以防守为主";
+    why = "同时存在顶部与底部共振簇，多空信号打架。共振是择时开关，方向未明时先降风险，等信号收敛再动手。";
+  } else if (topAct.length && nSingle >= 3) {
+    // 顶部共振已发生 + 回落后多市场日线底背离 = 见顶兑现、反弹酝酿（过渡态）
+    mode = "observe";
+    title = "见顶回落 · 反弹观察期";
+    why = "顶部共振（" + topAct[0].t1 + "，历史反转命中 " +
+      Math.round((res.stats && res.stats.top.hit_rate || 0) * 100) + "%）已兑现、市场回落，随后 " + nSingle +
+      " 个市场进入日线底背离——正是\"别人贪婪时你恐惧、别人恐惧时你贪婪\"的观察窗口。但周线未确认、双级别为 0，只可轻仓试探，等周线背离亮起再加仓。";
+  } else if (topAct.length) {
+    mode = "defensive";
+    title = "顶部共振活跃 · 减仓防守";
+    why = "全市场 " + topAct.length + " 组顶部共振（历史反转命中 " +
+      Math.round((res.stats && res.stats.top.hit_rate || 0) * 100) + "%）。全球资金在同一时点见顶，多头需警惕，别追高。";
+  } else if (botAct.length && nDual > 0) {
+    mode = "attack";
+    title = "底部共振 + 双级别底背离 · 最高置信观察";
+    why = "底部共振簇（历史反转命中 " + Math.round((res.stats && res.stats.bottom.hit_rate || 0) * 100) +
+      "%）叠加 " + nDual + " 个市场周线+日线同时底背离——择时与动能共振，但你仍需用区间套确认入场价。";
+  } else if (botAct.length) {
+    mode = "observe";
+    title = "底部共振 · 逆向布局观察";
+    why = "底部共振簇已亮（历史反转命中 " + Math.round((res.stats && res.stats.bottom.hit_rate || 0) *
+      100) + "%），全球同步见底信号。但尚无双级别底背离确认动能，先小仓试探。";
+  } else if (nDual > 0) {
+    mode = "observe";
+    title = "双级别底背离 · 轻仓试探反弹";
+    why = nDual + " 个市场周线+日线同时底背离（最高置信动能信号），但无共振择时配合。分批次轻仓，等共振或周线跟进来再加。";
+  } else if (nSingle > 0) {
+    mode = "observe";
+    title = "单级别底背离 · 反弹观察期";
+    why = nSingle + " 个市场仅日线或周线单方底背离——小级别反弹、大级别未确认。只做轻仓试探，不可重仓抄底，等周线背离亮起再加仓。";
+  } else {
+    mode = "defensive";
+    title = "无共振 · 无背离 · 空仓等待";
+    why = "看板此刻不产生任何信号，就是让你别动手。噪音市场里观望本身就是一种胜率。";
+  }
+
+  const tri = (mode === "attack") ? ["正常仓位试探", "设窄带下沿", "等共振加仓"]
+    : (mode === "observe") ? ["轻仓试探", "设窄带下沿", "等周线确认加仓"]
+    : ["降仓/不追高", "保留现金", "等信号收敛再动"];
+  const triLb = ["仓位", "止损", "下一步"];
+  steps = triLb.map((lb, i) =>
+    '<div class="pb-step"><div class="lb">' + lb + '</div><div class="vl">' + tri[i] + '</div></div>').join("");
+
+  // 当前市场区间套提示（价位窗 + 时间窗来自 nested 字段）
+  let nestLine = "";
+  if (curNested && curNested.price_lo != null && curNested.price_hi != null) {
+    const lo = fmt(curNested.price_lo), hi = fmt(curNested.price_hi);
+    nestLine = '<div class="pb-why" style="margin:10px 0 0;">当前市场 <b style="color:var(--violet)">' +
+      DATA.indices[CUR].market + '</b> 区间套 <b style="color:var(--violet)">' + (curNested.level || "W") +
+      ' 带</b>：转折观察窗 <b style="color:var(--violet)">' + lo + '–' + hi + '</b>（约 ' + curNested.window_days +
+      ' 个交易日）· 嵌套后比单带收窄约 33–36%。价格进入此带再看日线窄带与底背离确认；窄带是入场点不是保险箱，止损照设。</div>';
+  }
+
+  el("pb_today").innerHTML =
+    '<div class="pb-today ' + mode + '">' +
+      '<span class="pb-tag">' + (mode === "attack" ? "进攻信号" : mode === "observe" ? "观察信号" : "防守信号") + '</span>' +
+      '<h3>' + title + '</h3>' +
+      '<div class="pb-why">' + why + '</div>' +
+      nestLine +
+      '<div class="pb-steps">' + steps + '</div>' +
+    '</div>';
+
+  // —— 常驻决策规则表 ——
+  const rules = [
+    ["顶部共振簇 + 价格触及区间套上沿", "全球同步见顶（86.6%反转）→ 减仓防守，别追高"],
+    ["底部共振簇 + 你关注市场底背离亮起", "全球同步见底（91.3%反转）→ 进入逆向观察，准备买入"],
+    ["底背离 + 价格进入 W⊃D 收窄窄带", "动能衰竭 + 位置到位 → 轻仓试探，止损设窄带下沿"],
+    ["双级别（周+日）同时底背离", "最高置信（但 n≈24 样本小）→ 加到正常仓位，不重仓"],
+    ["仅日线底背离、周线 none", "小级别反弹、大级别未确认 → 只试探、不加仓"],
+    ["无共振 + 无背离", "噪音市场 → 空仓等待，看板无信号就是让你别动"]
+  ];
+  el("pb_rules").innerHTML =
+    "<thead><tr><th style='width:46%'>信号组合（共振 → 背离 → 区间套）</th><th>你的动作</th></tr></thead><tbody>" +
+    rules.map(r => "<tr><td class='sig'>" + r[0] + "</td><td class='act'>" + r[1] + "</td></tr>").join("") +
+    "</tbody>";
+
+  el("pb_caution").innerHTML =
+    "<b>三条铁律</b>　① <b>别拿它猜方向</b>：全市场方向命中仅 44–56%，就是抛硬币——看板给的是概率区间、位置与动能，方向由你逆向判断。" +
+    "② <b>市场区别对待</b>：底背离在标普(+16.6pp)、韩国(+11.2pp)有真实增益，在日经(+0.4pp)等于没有，别见\"底背离\"三个字就买。" +
+    "③ <b>共振≠更准，而是波动更大</b>：共振活跃期 band 反而更易穿破（覆盖 83% vs 无共振 87%），共振期应降仓、放宽止损，而非加杠杆。" +
+    "　本面板为统计研究用途，不构成投资建议。";
+}
+
 function renderGlobalStats(res, ev) {
   el("stat-mkt").innerHTML = Object.keys(DATA.indices).length + ' <small>指数</small>';
   if (res) {
@@ -1047,6 +1189,7 @@ fetch("data/indices.json").then(r => { if (!r.ok) throw new Error("HTTP " + r.st
     renderGlobalStats(re, ev);
     renderTabs(); renderOverview(); resetView(); render();
     renderDivergence(dvEval);
+    renderPlaybook(re, dvEval);
   })
   .catch(e => { el("chart").innerHTML = '<div class="err">数据加载失败: ' + e.message + '</div>'; });
 
