@@ -688,6 +688,17 @@ function render() {
     }
   }
 
+  // ---- 轻量拖拽层: 把主体内容打包进一个 <g>, 拖拽时只做 transform(零DOM重建) ----
+  const layer = svgEl("g", { id: "plotlayer" });
+  Array.from(svg.childNodes).slice(1).forEach(k => { svg.removeChild(k); layer.appendChild(k); });
+  const clip = svgEl("clipPath", { id: "plotclip" });
+  clip.appendChild(svgEl("rect", { x: PL, y: 0, width: W - PL, height: XL_Y + 16 }));
+  svg.insertBefore(clip, svg.firstChild);
+  layer.setAttribute("clip-path", "url(#plotclip)");
+  svg.appendChild(layer);
+  svg._layer = layer;
+  const slotNow = slot, sNow = s, eNow = e;
+
   // 十字线（水平 + 垂直）
   const xhair = svgEl("line", { x1: 0, x2: 0, y1: PRICE_TOP, y2: VOL_BOT, stroke: "#58a6ff", "stroke-width": 0.6, "stroke-dasharray": "3 3", visibility: "hidden" });
   const yhair = svgEl("line", { x1: PLOT_L, x2: PLOT_R, y1: 0, y2: 0, stroke: "#58a6ff", "stroke-width": 0.6, "stroke-dasharray": "3 3", "stroke-opacity": 0.55, visibility: "hidden" });
@@ -789,18 +800,40 @@ function render() {
         setView(c - Math.round(len / 2), c - Math.round(len / 2) + len - 1, n);
         render();
       }
-      PAN = { mode, x0: px, view0: VIEW.slice(), n };
+      // 轻量拖拽: 记起点, 拖动时只做 transform 反馈, 松手才重建一次
+      const vlen = VIEW[1] - VIEW[0] + 1;
+      const hz = (idx.forecast && (FCAST || PATHBAND)) ? (idx.forecast.horizon || 0) : 0;
+      PAN = { mode, x0: px, view0: VIEW.slice(), n, layer: svg._layer,
+              viewSpanPx: PLOT_R - PLOT_L, horizon: hz, slot: (PLOT_R - PLOT_L) / (vlen + hz) };
     } else if (px >= PLOT_L && px <= PLOT_R && py >= PT && py <= VOL_BOT) {
-      PAN = { mode: "P", x0: px, view0: VIEW.slice(), n };
+      const vlen = VIEW[1] - VIEW[0] + 1;
+      const hz = (idx.forecast && (FCAST || PATHBAND)) ? (idx.forecast.horizon || 0) : 0;
+      PAN = { mode: "P", x0: px, view0: VIEW.slice(), n, layer: svg._layer,
+              viewSpanPx: PLOT_R - PLOT_L, horizon: hz, slot: (PLOT_R - PLOT_L) / (vlen + hz) };
       svg.classList.add("panning");
     } else {
       pointers.delete(ev.pointerId);
       return;
     }
     // 关键: render() 会重建 svg(innerHTML清空), pointer capture 随旧节点销毁 →
-    // 拖拽监听必须挂 window, 否则平移只能动一步就断
+    // 拖拽监听必须挂 window; 且拖动中不 render, 只 transform, 松手才 render 一次
     if (dragOn) return;
     dragOn = true;
+    let raf = 0;
+    const applyTransform = () => {
+      raf = 0;
+      if (!PAN || !PAN.layer) return;
+      const dx = PAN.dx || 0;
+      PAN.layer.setAttribute("transform", "translate(" + dx.toFixed(1) + ",0)");
+      // 总览条窗口框同步: 主图位移dx换成bar数, 再换成总览条像素
+      const win = document.getElementById("ovwin");
+      if (win && PAN.slot > 0) {
+        const ovS = (PLOT_R - PLOT_L) / PAN.n;
+        const winDx = (dx / PAN.slot) * ovS;
+        win.setAttribute("transform", "translate(" + winDx.toFixed(1) + ",0)");
+      }
+    };
+    const scheduleTransform = () => { if (!raf) raf = requestAnimationFrame(applyTransform); };
     const onMove = e2 => {
       if (!pointers.has(e2.pointerId)) return;
       const [qx, qy] = xy(e2);
@@ -813,28 +846,44 @@ function render() {
         const nl = Math.max(MIN_VIEW, Math.min(nn, Math.round(len0 * (pinch0.dist / dist))));
         const anchor = pinch0.view0[0] + pinch0.midFrac * len0;
         setView(anchor - pinch0.midFrac * nl, anchor + (1 - pinch0.midFrac) * nl - 1, nn);
-        render(); return;
+        render(); return; // 捏合频率低且要改缩放比, 保留 render
       }
       if (!PAN) return;
       const nn = PAN.n;
       const ovS = (PLOT_R - PLOT_L) / nn;
-      const dOv = Math.round((qx - PAN.x0) / ovS);
+      const dxPx = qx - PAN.x0;
+      const dOv = Math.round(dxPx / ovS);
+      const len = PAN.view0[1] - PAN.view0[0] + 1;
+      const slot = (PLOT_R - PLOT_L) / (len + (PAN.horizon || 0));
       if (PAN.mode === "P") {
-        const slot = (PLOT_R - PLOT_L) / (PAN.view0[1] - PAN.view0[0] + 1);
-        const db = Math.round((qx - PAN.x0) / slot);
-        setView(PAN.view0[0] - db, PAN.view0[1] - db, nn); render();
+        const db = Math.round(dxPx / slot);
+        PAN.dx = -db * slot;                       // 视觉位移取整到 bar, 防文字抖
+        PAN.pending = [PAN.view0[0] - db, PAN.view0[1] - db];
+        scheduleTransform();
       } else if (PAN.mode === "M") {
-        setView(PAN.view0[0] + dOv, PAN.view0[1] + dOv, nn); render();
+        PAN.dx = dOv * ovS;
+        PAN.pending = [PAN.view0[0] + dOv, PAN.view0[1] + dOv];
+        scheduleTransform();
       } else if (PAN.mode === "L") {
-        setView(Math.min(PAN.view0[1] - MIN_VIEW + 1, PAN.view0[0] + dOv), PAN.view0[1], nn); render();
+        const ns = Math.min(PAN.view0[1] - MIN_VIEW + 1, PAN.view0[0] + dOv);
+        PAN.pending = [ns, PAN.view0[1]]; PAN.dx = 0; scheduleTransform();
       } else if (PAN.mode === "R") {
-        setView(PAN.view0[0], Math.max(PAN.view0[0] + MIN_VIEW - 1, PAN.view0[1] + dOv), nn); render();
+        const ne = Math.max(PAN.view0[0] + MIN_VIEW - 1, PAN.view0[1] + dOv);
+        PAN.pending = [PAN.view0[0], ne]; PAN.dx = 0; scheduleTransform();
       }
     };
     const onUp = e2 => {
-      pointers.delete(e2.pointerId);
-      if (pointers.size < 2) pinch0 = null;
-      if (pointers.size === 0) { PAN = null; dragOn = false; }
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (PAN && PAN.pending) {
+        const nn = PAN.n;
+        setView(PAN.pending[0], PAN.pending[1], nn);
+        PAN = null; dragOn = false;
+        render();                                  // 松手只重建一次
+      } else {
+        pointers.delete(e2.pointerId);
+        if (pointers.size < 2) pinch0 = null;
+        if (pointers.size === 0) { PAN = null; dragOn = false; }
+      }
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
@@ -853,11 +902,13 @@ function render() {
   const ovPts = bars.map((b, i) => (PLOT_L + (i + 0.5) * ovS).toFixed(1) + "," + ovY(b[2]).toFixed(1)).join(" ");
   svg.appendChild(svgEl("polyline", { points: ovPts, fill: "none", stroke: "#388bfd88", "stroke-width": 1 }));
   const wx1 = PLOT_L + s * ovS, wx2 = PLOT_L + (e + 1) * ovS;
-  svg.appendChild(svgEl("rect", { x: wx1, width: Math.max(wx2 - wx1, 2), y: OV_TOP, height: OV_BOT - OV_TOP, fill: "#58a6ff1c", stroke: "#58a6ff", "stroke-width": 1, rx: 2 }));
+  const ovwin = svgEl("g", { id: "ovwin" });
+  ovwin.appendChild(svgEl("rect", { x: wx1, width: Math.max(wx2 - wx1, 2), y: OV_TOP, height: OV_BOT - OV_TOP, fill: "#58a6ff1c", stroke: "#58a6ff", "stroke-width": 1, rx: 2 }));
   // 窗口左右边缘 grip 手柄(可拖拽缩放窗口宽度)
   [wx1, wx2].forEach(wx => {
-    svg.appendChild(svgEl("rect", { x: wx - 2.5, width: 5, y: OV_TOP + 4, height: OV_BOT - OV_TOP - 8, fill: "#58a6ff", rx: 2, opacity: 0.6 }));
+    ovwin.appendChild(svgEl("rect", { x: wx - 2.5, width: 5, y: OV_TOP + 4, height: OV_BOT - OV_TOP - 8, fill: "#58a6ff", rx: 2, opacity: 0.6 }));
   });
+  svg.appendChild(ovwin);
 }
 
 function renderResonance(res) {
