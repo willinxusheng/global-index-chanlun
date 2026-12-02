@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-01T10:24:44+08:00",
+ "generated_at": "2026-12-02T15:40:51+08:00",
  "method": "pivot-cluster resonance v1",
  "params": {
   "window_days": 3,
@@ -23,7 +23,7 @@
    "hit_rate": 0.9129,
    "isolated_hit_rate": 0.802,
    "fwd_mean": 0.052189,
-   "isolated_fwd_mean": 0.025676,
+   "isolated_fwd_mean": 0.025595,
    "gain_pct": 11.09
   }
  },
@@ -352,7 +352,7 @@
   },
   {
    "t0": "2026-11-30",
-   "t1": "2026-12-01",
+   "t1": "2026-12-02",
    "type": "H",
    "markets": [
     "hsi",
@@ -368,7 +368,7 @@
  "active": [
   {
    "t0": "2026-11-30",
-   "t1": "2026-12-01",
+   "t1": "2026-12-02",
    "type": "H",
    "markets": [
     "hsi",
