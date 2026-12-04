@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-03T20:50:34+08:00",
+ "generated_at": "2026-12-04T18:12:52+08:00",
  "method": "pivot-cluster resonance v1",
  "params": {
   "window_days": 3,
@@ -9,8 +9,8 @@
  },
  "stats": {
   "top": {
-   "clusters": 61,
-   "isolated": 116,
+   "clusters": 60,
+   "isolated": 117,
    "hit_rate": 0.8657,
    "isolated_hit_rate": 0.7739,
    "fwd_mean": -0.038796,
@@ -28,8 +28,21 @@
   }
  },
  "n_clusters": 489,
- "n_resonance": 130,
+ "n_resonance": 129,
  "events": [
+  {
+   "t0": "2025-10-08",
+   "t1": "2025-10-09",
+   "type": "H",
+   "markets": [
+    "n225",
+    "ndx",
+    "spx"
+   ],
+   "size": 3,
+   "fwd_mean": -0.21,
+   "hit": true
+  },
   {
    "t0": "2025-10-28",
    "t1": "2025-10-31",
@@ -349,36 +362,7 @@
     "sh"
    ],
    "size": 3
-  },
-  {
-   "t0": "2026-11-30",
-   "t1": "2026-12-03",
-   "type": "H",
-   "markets": [
-    "hsi",
-    "ks11",
-    "n225",
-    "ndx",
-    "sh",
-    "spx"
-   ],
-   "size": 6
   }
  ],
- "active": [
-  {
-   "t0": "2026-11-30",
-   "t1": "2026-12-03",
-   "type": "H",
-   "markets": [
-    "hsi",
-    "ks11",
-    "n225",
-    "ndx",
-    "sh",
-    "spx"
-   ],
-   "size": 6
-  }
- ]
+ "active": []
 }
