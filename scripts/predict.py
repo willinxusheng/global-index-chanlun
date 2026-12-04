@@ -112,7 +112,7 @@ def resonance_clusters(payload):
     返回 res_map[market] = [(t1_date_str, type, size), ...] 按时间升序。"""
     events = []
     for key, idx in payload["indices"].items():
-        for pi, dt, tp in zigzag_pivots(idx["klines"], 0.03):
+        for pi, dt, tp in zigzag_pivots(idx["klines"], 0.03, confirmed_only=True):
             events.append({"date": dt, "market": key, "type": tp})
     events.sort(key=lambda e: (e["date"], e["market"]))
     clusters = []

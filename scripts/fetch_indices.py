@@ -2,11 +2,12 @@
 # -*- coding: utf-8 -*-
 """global-index-chanlun 取数脚本 (P1-A, 三源降级版)
 
-源优先级(每指数独立降级): 东方财富 → 腾讯 fqkline → Yahoo chart
-  - 东财: 6 指数全覆盖 (1.000001/100.HSI/100.SPX/100.NDX/100.KS11/100.N225)
-  - 腾讯: A/HK/US 4 指数 (sh000001/hkHSI/usINX/usIXIC)
-  - Yahoo: 6 指数全覆盖, 兜底 CN 源被 CI 网络封锁场景
-每源重试 3 次。主源确定后, 若有第二源则做 G5 交叉验证; 仅单源存活时记录"降级"标记。
+主源选择(每指数独立): 存活源中 K 线数量最多者优先, 数量并列时按 东财 → 腾讯 → Yahoo 顺序。
+  - 这是刻意设计: Yahoo 常返回 ~2500 根(10 年), 东财/腾讯 lmt=550(2 年), 择优可保全回测样本长度。
+  - 实际线上 6/6 指数主源=yahoo(样本最全); 东财在 CI 常被封锁、腾讯仅覆盖 A/HK/US 4 指数。
+  - 源可达性: 东财 6 指数全覆盖(1.000001/100.HSI/100.SPX/100.NDX/100.KS11/100.N225)、
+    腾讯 A/HK/US 4 指数(sh000001/hkHSI/usINX/usIXIC)、Yahoo 6 指数全覆盖兜底。
+每源重试 3 次。主源确定后, 若有第二源则做 G5 交叉验证; 仅单源存活时记录"降级"标记并在 data/indices.json 打 single_source 告警。
 
 门禁: G0 至少一源可达 / G1 数据量 / G2 日期递增 / G3 新鲜度 / G4 OHLC / G5 交叉验证 /
      G6 无NaN。全绿才写 data/indices.json; 失败时写 data/fetch_error.txt 供 CI 回传诊断。
@@ -184,7 +185,9 @@ def main():
             gate_report(key + ":G5-双源交叉", best[1] >= CROSS_MIN_RATIO,
                         "对源 %s 通过率 %.0f%% (阈值95%%), 最大偏差 %.3f%%" % (best[0], best[1] * 100, best[2] * 100), results)
         else:
-            gate_report(key + ":G5-双源交叉", True, "⚠️ 单源降级(仅 %s 存活), 无交叉验证" % main_name, results)
+            # 单源降级: 不判红(否则该市场被剔除), 但 detail 显式标注 + single_source 字段,
+            # 让前端/下游能看到"零交叉验证"风险, 不再静默放行。
+            gate_report(key + ":G5-双源交叉", True, "⚠️ 单源降级: 仅 %s 存活, 无交叉验证(数据风险偏高)" % main_name, results)
 
         has_bad = any(math.isnan(x) or math.isinf(x) for b in bars for x in b[1:])
         gate_report(key + ":G6-无NaN", not has_bad, "%d 根全部可序列化" % len(bars), results)
@@ -193,6 +196,7 @@ def main():
             out_indices[key] = {
                 "name": cfg["name"], "market": cfg["market"], "tz": cfg["tz"],
                 "source": main_name, "sources_alive": list(got), "backup": cfg["tx"],
+                "single_source": len(got) < 2,
                 "last_date": last_date, "count": len(bars), "klines": bars,
             }
         else:

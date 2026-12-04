@@ -1118,14 +1118,22 @@ function renderPlaybook(res, dvEval) {
   steps = triLb.map((lb, i) =>
     '<div class="pb-step"><div class="lb">' + lb + '</div><div class="vl">' + tri[i] + '</div></div>').join("");
 
-  // 当前市场区间套提示（价位窗 + 时间窗来自 nested 字段）
+  // 当前市场区间套提示（价位窗来自 nested 字段；双口径命中率来自 nested_eval）
   let nestLine = "";
   if (curNested && curNested.price_lo != null && curNested.price_hi != null) {
     const lo = fmt(curNested.price_lo), hi = fmt(curNested.price_hi);
+    const nsCur = window.__nsEval && window.__nsEval[CUR] && window.__nsEval[CUR].nested;
+    const stat = nsCur ? (' · 历史路径触带 ' + Math.round((nsCur.hit_rate || 0) * 100) + '% / 真实转折落入仅 ' +
+      Math.round((nsCur.pivot_hit_rate || 0) * 100) + '%') : '';
     nestLine = '<div class="pb-why" style="margin:10px 0 0;">当前市场 <b style="color:var(--violet)">' +
       DATA.indices[CUR].market + '</b> 区间套 <b style="color:var(--violet)">' + (curNested.level || "W") +
       ' 带</b>：转折观察窗 <b style="color:var(--violet)">' + lo + '–' + hi + '</b>（约 ' + curNested.window_days +
-      ' 个交易日）· 嵌套后比单带收窄约 33–36%。价格进入此带再看日线窄带与底背离确认；窄带是入场点不是保险箱，止损照设。</div>';
+      ' 个交易日）· 嵌套后比单带收窄约 33–36%' + stat + '。价格进入此带再看日线窄带与底背离确认；窄带是入场点不是保险箱，止损照设。</div>';
+  }
+  // 单源降级风险提示(BUG-4 显式标记)
+  if (DATA.indices[CUR] && DATA.indices[CUR].single_source) {
+    nestLine += '<div class="pb-why" style="margin:6px 0 0;color:#f0cc6a;">⚠ 当前市场数据为单源（' +
+      (DATA.indices[CUR].source || '—') + '），无双源交叉验证，价格风险偏高，仓位相应更保守。</div>';
   }
 
   el("pb_today").innerHTML =
@@ -1152,9 +1160,10 @@ function renderPlaybook(res, dvEval) {
     "</tbody>";
 
   el("pb_caution").innerHTML =
-    "<b>三条铁律</b>　① <b>别拿它猜方向</b>：全市场方向命中仅 44–56%，就是抛硬币——看板给的是概率区间、位置与动能，方向由你逆向判断。" +
+    "<b>四条铁律</b>　① <b>别拿它猜方向</b>：全市场方向命中仅 44–56%，就是抛硬币——看板给的是概率区间、位置与动能，方向由你逆向判断。" +
     "② <b>市场区别对待</b>：底背离在标普(+16.6pp)、韩国(+11.2pp)有真实增益，在日经(+0.4pp)等于没有，别见\"底背离\"三个字就买。" +
     "③ <b>共振≠更准，而是波动更大</b>：共振活跃期 band 反而更易穿破（覆盖 83% vs 无共振 87%），共振期应降仓、放宽止损，而非加杠杆。" +
+    "④ <b>区间套是位置不是保证</b>：所谓\"收窄33–36%\"是路径触带率（价格进盒子），真实 zigzag 转折落入率仅约 35–46%——别把触带当转折。" +
     "　本面板为统计研究用途，不构成投资建议。";
 }
 
@@ -1182,10 +1191,12 @@ fetch("data/indices.json").then(r => { if (!r.ok) throw new Error("HTTP " + r.st
     return Promise.all([
       fetch("data/forecast_eval.json").then(r => r.ok ? r.json() : null).then(ev => { window.__eval = ev; return ev; }),
       fetch("data/resonance.json").then(r => r.ok ? r.json() : null).then(re => { if (re) renderResonance(re); return re; }).catch(() => null),
-      fetch("data/divergence_eval.json").then(r => r.ok ? r.json() : null).catch(() => null)
+      fetch("data/divergence_eval.json").then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch("data/nested_eval.json").then(r => r.ok ? r.json() : null).catch(() => null)
     ]);
   })
-  .then(([ev, re, dvEval]) => {
+  .then(([ev, re, dvEval, nsEval]) => {
+    window.__nsEval = nsEval;
     renderGlobalStats(re, ev);
     renderTabs(); renderOverview(); resetView(); render();
     renderDivergence(dvEval);

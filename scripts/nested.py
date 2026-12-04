@@ -238,11 +238,13 @@ def l1_only_signal(hist):
 
 
 def wf_eval(bars, signal_fn):
-    """walk-forward: 每步只用 hist[:i], 未来 HORIZON 日内真实 zigzag 转折落入窗口×价位带。
-    返回 {emitted, steps, hit_rate, mean_width_pct}。"""
+    """walk-forward: 每步只用 hist[:i]。
+    hit_rate = 路径触带率: 未来 HORIZON×window_days 窗内任一收盘价落入价位带(宽松, 路径覆盖指标)。
+    pivot_hit_rate = 真实转折落入率: 未来 HORIZON 日内 ≥3% zigzag 客观转折的收盘落入价位带(严格)。
+    两者口径不同, 不可混用; 返回 {emitted, steps, hit_rate, pivot_hit_rate, mean_width_pct}。"""
     n = len(bars)
     start = max(int(n * WF_START), 30)
-    emitted = steps = hits = 0
+    emitted = steps = hits = pivot_hits = 0
     widths = []
     for i in range(start, n - 1):
         steps += 1
@@ -254,15 +256,22 @@ def wf_eval(bars, signal_fn):
             continue
         emitted += 1
         widths.append(sig["price_hi"] / sig["price_lo"] - 1)
+        fut = bars[i + 1:i + 1 + HORIZON]
+        # 口径A(原): 路径触带——窗内任一收盘价落入价位带
         for j in range(1, min(HORIZON, n - 1 - i) + 1):
             b = bars[i + j]
             if j <= sig["window_days"] and sig["price_lo"] <= b[2] <= sig["price_hi"]:
                 hits += 1
                 break
+        # 口径B(新增, 诚实): 真实 zigzag 转折落入——≥3% 客观转折收盘落入价位带
+        piv = zigzag_pivots(fut, 0.03)
+        if any(sig["price_lo"] <= fut[pi][2] <= sig["price_hi"] for pi, _dt, _tp in piv if pi > 0):
+            pivot_hits += 1
     if not emitted:
         return None
     return {"steps": steps, "emitted": emitted,
             "hit_rate": round(hits / emitted, 4),
+            "pivot_hit_rate": round(pivot_hits / emitted, 4),
             "mean_width_pct": round(sum(widths) / len(widths) * 100, 2)}
 
 

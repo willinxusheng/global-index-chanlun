@@ -26,8 +26,9 @@ ZIGZAG_PCT = 0.03        # 真实转折定义: ≥3% 摆动
 PREDICT_HORIZON = 10     # 信号评估窗口: 10 个交易日
 
 
-def zigzag_pivots(bars, pct=ZIGZAG_PCT):
-    """客观标注真实转折点: 收盘价摆动 ≥pct 的局部极值。返回 [(idx, date, 'H'|'L')]"""
+def zigzag_pivots(bars, pct=ZIGZAG_PCT, confirmed_only=False):
+    """客观标注真实转折点: 收盘价摆动 ≥pct 的局部极值。返回 [(idx, date, 'H'|'L')]
+    confirmed_only=True: 不把序列末端尚未出现 ≥pct 反向确认的极值点计为转折(look-ahead 防护)。"""
     pivots = []
     if len(bars) < 3:
         return pivots
@@ -46,7 +47,8 @@ def zigzag_pivots(bars, pct=ZIGZAG_PCT):
             elif c / ext_v - 1 >= pct and trend == -1:
                 pivots.append((ext_i, bars[ext_i][0], "L"))
                 trend, ext_i, ext_v = 1, i, c
-    pivots.append((ext_i, bars[ext_i][0], "H" if trend >= 0 else "L"))
+    if not confirmed_only:
+        pivots.append((ext_i, bars[ext_i][0], "H" if trend >= 0 else "L"))
     # 去重排序
     seen, out = set(), []
     for p in sorted(pivots):

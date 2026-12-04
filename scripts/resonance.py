@@ -39,7 +39,7 @@ def build_clusters(payload):
     """全市场转折事件 → 时间聚类。返回 (all_clusters, events_sorted)。"""
     events = []
     for key, idx in payload["indices"].items():
-        for pi, dt, tp in zigzag_pivots(idx["klines"], ZIG_PCT):
+        for pi, dt, tp in zigzag_pivots(idx["klines"], ZIG_PCT, confirmed_only=True):
             events.append({"date": parse(dt), "market": key, "type": tp, "i": pi})
     events.sort(key=lambda e: (e["date"], e["market"]))
     clusters = []
