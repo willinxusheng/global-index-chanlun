@@ -546,6 +546,8 @@ function render() {
   const horizon = (showF || showP) ? fc.horizon : 0;
   const slot = (PLOT_R - PLOT_L) / ((e - s + 1) + horizon);
   const xC = i => PLOT_L + (i - s + 0.5) * slot;
+  // 预测区文字统一收集: 右对齐到绘图区右缘 + 全局垂直避让, 防止相互重叠或溢出到价格轴
+  const zoneLabels = [];
 
   let hi = -Infinity, lo = Infinity, vmax = 0;
   for (let i = s; i <= e; i++) { hi = Math.max(hi, bars[i][3]); lo = Math.min(lo, bars[i][4]); vmax = Math.max(vmax, bars[i][5]); }
@@ -638,30 +640,19 @@ function render() {
     const zx = xC(n - 1) + slot * 0.5, zr = PLOT_R;
     const pb = fc.path_band;
     svg.appendChild(svgEl("rect", { x: zx, width: Math.max(zr - zx, 1), y: yP(pb[1]), height: Math.max(yP(pb[0]) - yP(pb[1]), 2), fill: "url(#gPath)", stroke: "#39c5cf77", "stroke-width": 1, "stroke-dasharray": "4 2" }));
-    // 标签放底边内侧, 避开周线带(顶边)与斐波那契价位标签(右侧)
-    const pt = svgEl("text", { x: zx + 4, y: yP(pb[0]) - 3, fill: "#39c5cf", "font-size": 9, "font-family": mono });
-    pt.textContent = "路径包络 ±10日"; svg.appendChild(pt);
+    zoneLabels.push({ y: yP(pb[0]) - 3, text: "路径包络 ±10日", fill: "#39c5cf", size: 9 });
   }
 
   if (showF) {
     const zx = xC(n - 1) + slot * 0.5, zr = PLOT_R;
     svg.appendChild(svgEl("line", { x1: zx, x2: zx, y1: PRICE_TOP, y2: VOL_BOT, stroke: "#58a6ff", "stroke-width": 1, "stroke-dasharray": "4 3", "stroke-opacity": 0.8 }));
     svg.appendChild(svgEl("rect", { x: zx, width: Math.max(zr - zx, 1), y: yP(fc.band[1]), height: Math.max(yP(fc.band[0]) - yP(fc.band[1]), 2), fill: "url(#gForecast)", stroke: "#58a6ff99", "stroke-width": 1 }));
-    // 价位标签按 y 排序 + 垂直防重叠避让(贪心最小间距 13px)
-    const lbls = [];
+    // 价位标签: 只画线, 文字交给底部统一避让器
     (fc.levels || []).forEach(l => {
       const y = yP(l.price);
       if (y < PRICE_TOP || y > PRICE_BOT) return;
-      lbls.push({ y: y, text: l.label + " " + fmt(l.price) });
-    });
-    lbls.sort((a, b) => a.y - b.y);
-    let lastY = -Infinity;
-    lbls.forEach(it => {
-      const ty = Math.min(PRICE_BOT - 2, Math.max(it.y, lastY + 13));
-      lastY = ty;
-      svg.appendChild(svgEl("line", { x1: zx, x2: zr, y1: it.y, y2: it.y, stroke: "#e3b341", "stroke-width": 0.8, "stroke-dasharray": "3 3", "stroke-opacity": 0.7 }));
-      const t = svgEl("text", { x: zx + 4, y: ty - 3, fill: "#e3b341", "font-size": 10, "font-family": mono });
-      t.textContent = it.text; svg.appendChild(t);
+      svg.appendChild(svgEl("line", { x1: zx, x2: zr, y1: y, y2: y, stroke: "#e3b341", "stroke-width": 0.8, "stroke-dasharray": "3 3", "stroke-opacity": 0.7 }));
+      zoneLabels.push({ y: y - 3, text: l.label + " " + fmt(l.price), fill: "#e3b341", size: 10 });
     });
     const upArr = fc.direction === "up";
     const ay = upArr ? yP(fc.band[1]) + 10 : yP(fc.band[0]) - 10;
@@ -671,8 +662,8 @@ function render() {
                : "M" + cx + " " + ay + " L" + (cx - 8) + " " + (ay - 11) + " L" + (cx + 8) + " " + (ay - 11) + " Z",
       fill: upArr ? "#f0524d" : "#24b273"
     }));
-    // 说明文字移到价格区顶栏, 避免与价位标签重叠
-    const hdr = svgEl("text", { x: zx + 4, y: PRICE_TOP - 12, fill: "#7d8a9e", "font-size": 10, "font-family": mono });
+    // 说明文字移到价格区顶栏, 右对齐避免溢出
+    const hdr = svgEl("text", { x: PLOT_R - 4, y: PRICE_TOP - 12, fill: "#7d8a9e", "font-size": 10, "font-family": mono, "text-anchor": "end" });
     hdr.textContent = "未来 " + fc.horizon + " 交易日概率带"; svg.appendChild(hdr);
   }
 
@@ -682,15 +673,15 @@ function render() {
     if (l1b) {
       svg.appendChild(svgEl("rect", { x: zx, width: Math.max(zr - zx, 1), y: yP(l1b[1]), height: Math.max(yP(l1b[0]) - yP(l1b[1]), 2), fill: "url(#gNest)", stroke: "#bc8cff66", "stroke-width": 1 }));
       const nested2 = (nsCur.level === "D" || nsCur.level === "M") && (nsCur.l2_band || nsCur.band);
-      const nt1 = svgEl("text", { x: zx + 4, y: yP(l1b[1]) - 3, fill: "#bc8cff", "font-size": 10 });
+      let nt1Text;
       if (nested2) {
         const w1 = l1b[0] - l1b[1], w2b = nsCur.l2_band || nsCur.band;
         const narrow = w1 > 0 ? Math.round((1 - Math.abs(w2b[0] - w2b[1]) / w1) * 100) : 0;
-        nt1.textContent = "周线带 ⊃ 日线带 · 收窄" + Math.max(0, narrow) + "%";
+        nt1Text = "周线带 ⊃ 日线带 · 收窄" + Math.max(0, narrow) + "%";
       } else {
-        nt1.textContent = "周线带 ±" + nsCur.window_days + "日";
+        nt1Text = "周线带 ±" + nsCur.window_days + "日";
       }
-      svg.appendChild(nt1);
+      zoneLabels.push({ y: yP(l1b[1]) - 3, text: nt1Text, fill: "#bc8cff", size: 10 });
     }
     if (nsCur.level === "D" || nsCur.level === "M") {
       const l2b = nsCur.l2_band || nsCur.band;
@@ -698,11 +689,9 @@ function render() {
     }
     if (nsCur.level === "M") {
       svg.appendChild(svgEl("rect", { x: zx, width: Math.max(zr - zx, 1), y: yP(nsCur.band[1]), height: Math.max(yP(nsCur.band[0]) - yP(nsCur.band[1]), 2), fill: "#bc8cff66", stroke: "#d2a8ff", "stroke-width": 1 }));
-      const nt2 = svgEl("text", { x: zx + 4, y: yP(nsCur.band[0]) + 12, fill: "#d2a8ff", "font-size": 10 });
-      nt2.textContent = "60分钟锚点 ±" + nsCur.window_days + "日"; svg.appendChild(nt2);
+      zoneLabels.push({ y: yP(nsCur.band[0]) + 12, text: "60分钟锚点 ±" + nsCur.window_days + "日", fill: "#d2a8ff", size: 10 });
     } else if (nsCur.level === "D") {
-      const nt2 = svgEl("text", { x: zx + 4, y: yP(nsCur.band[0]) + 12, fill: "#d2a8ff", "font-size": 10 });
-      nt2.textContent = "日线带 ±" + nsCur.window_days + "日"; svg.appendChild(nt2);
+      zoneLabels.push({ y: yP(nsCur.band[0]) + 12, text: "日线带 ±" + nsCur.window_days + "日", fill: "#d2a8ff", size: 10 });
     }
   }
 
@@ -724,6 +713,16 @@ function render() {
       lbl.textContent = "底背离 · 力度 " + Math.round(dvCur.daily.strength * 100) + "%"; svg.appendChild(lbl);
     }
   }
+
+  // ---- 预测区文字统一渲染: 右对齐不越界 + 全局贪心避让(最小间距16px) ----
+  zoneLabels.sort((a, b) => a.y - b.y);
+  let zLastY = -Infinity;
+  zoneLabels.forEach(it => {
+    const ty = Math.min(PRICE_BOT - 2, Math.max(it.y, zLastY + 19, PRICE_TOP + 11));
+    zLastY = ty;
+    const t = svgEl("text", { x: PLOT_R - 4, y: ty, fill: it.fill, "font-size": it.size, "font-family": mono, "text-anchor": "end" });
+    t.textContent = it.text; svg.appendChild(t);
+  });
 
   // ---- 轻量拖拽层: 主体内容打包进 <g>, 拖拽时只做 transform(零DOM重建) ----
   // clip 挂外层 g: 缩放时裁剪框固定在屏幕坐标, 不随内容一起缩放
