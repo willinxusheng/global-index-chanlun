@@ -344,7 +344,7 @@ const W = 1200, H = 700, PL = 16, PR = 78, PT = 36;
 const PRICE_TOP = PT, PRICE_BOT = 440, VOL_TOP = 456, VOL_BOT = 526;
 const OV_TOP = 548, OV_BOT = 616, XL_Y = 642;
 const PLOT_L = PL, PLOT_R = W - PR;
-const MIN_VIEW = 15, DEF_VIEW = 250;
+const MIN_VIEW = 15;
 
 let DATA = null, CUR = "sh", RANGE = 250, TYPE = "candle", FCAST = true, NESTED = true, PATHBAND = true;
 let VIEW = null, PAN = null;
@@ -357,12 +357,14 @@ function svgEl(tag, attrs) {
   return e;
 }
 function curBars() {
-  const all = DATA.indices[CUR].klines;
-  return RANGE > 0 ? all.slice(-RANGE) : all;
+  // 始终持有全历史: 总览条才能显示全部区间并拖动窗口/边缘缩放
+  // RANGE 只决定"初始视窗长度"(快捷按钮), 不再截断数据
+  return DATA.indices[CUR].klines;
 }
 function resetView() {
-  const bars = curBars();
-  VIEW = [Math.max(0, bars.length - DEF_VIEW), bars.length - 1];
+  const n = curBars().length;
+  const len = Math.max(MIN_VIEW, Math.min(n, RANGE > 0 ? RANGE : n));
+  VIEW = [Math.max(0, n - len), n - 1];
 }
 function selectMarket(key) {
   CUR = key; resetView(); renderTabs(); renderOverview(); render();
@@ -591,12 +593,14 @@ function render() {
     const zx = xC(n - 1) + slot * 0.5;
     svg.appendChild(svgEl("rect", { x: zx, width: Math.max(PLOT_R - zx, 1), y: PRICE_TOP, height: PRICE_BOT - PRICE_TOP, fill: "#58a6ff08" }));
   }
-  // 网格 + 价格轴
+  // 网格 + 价格轴: 放固定层, 拖拽缩放时不随内容变形/位移
+  const fixed = svgEl("g", { id: "fixedgrid" });
+  svg.appendChild(fixed);
   for (let g = 0; g <= 4; g++) {
     const v = lo + (hi - lo) * g / 4, y = yP(v);
-    svg.appendChild(svgEl("line", { x1: PLOT_L, x2: PLOT_R, y1: y, y2: y, stroke: "#1c2734", "stroke-width": 0.6, "stroke-dasharray": g === 0 ? "0" : "2 4" }));
+    fixed.appendChild(svgEl("line", { x1: PLOT_L, x2: PLOT_R, y1: y, y2: y, stroke: "#1c2734", "stroke-width": 0.6, "stroke-dasharray": g === 0 ? "0" : "2 4" }));
     const t = svgEl("text", { x: PLOT_R + 6, y: y + 4, fill: "#7d8a9e", "font-size": 11, "font-family": mono });
-    t.textContent = fmt(v); svg.appendChild(t);
+    t.textContent = fmt(v); fixed.appendChild(t);
   }
   // 时间轴
   const steps = Math.min(8, e - s + 1);
@@ -721,16 +725,20 @@ function render() {
     }
   }
 
-  // ---- 轻量拖拽层: 把主体内容打包进一个 <g>, 拖拽时只做 transform(零DOM重建) ----
+  // ---- 轻量拖拽层: 主体内容打包进 <g>, 拖拽时只做 transform(零DOM重建) ----
+  // clip 挂外层 g: 缩放时裁剪框固定在屏幕坐标, 不随内容一起缩放
   const layer = svgEl("g", { id: "plotlayer" });
-  Array.from(svg.childNodes).slice(1).forEach(k => { svg.removeChild(k); layer.appendChild(k); });
+  Array.from(svg.childNodes).slice(1).forEach(k => {
+    if (k === fixed) return;                 // 网格/价格轴留在固定层
+    svg.removeChild(k); layer.appendChild(k);
+  });
   const clip = svgEl("clipPath", { id: "plotclip" });
   clip.appendChild(svgEl("rect", { x: PL, y: 0, width: W - PL, height: XL_Y + 16 }));
   svg.insertBefore(clip, svg.firstChild);
-  layer.setAttribute("clip-path", "url(#plotclip)");
-  svg.appendChild(layer);
+  const clipG = svgEl("g", { "clip-path": "url(#plotclip)" });
+  clipG.appendChild(layer);
+  svg.appendChild(clipG);
   svg._layer = layer;
-  const slotNow = slot, sNow = s, eNow = e;
 
   // 十字线（水平 + 垂直）
   const xhair = svgEl("line", { x1: 0, x2: 0, y1: PRICE_TOP, y2: VOL_BOT, stroke: "#58a6ff", "stroke-width": 0.6, "stroke-dasharray": "3 3", visibility: "hidden" });
@@ -832,6 +840,7 @@ function render() {
         const c = Math.round((px - PLOT_L) / ((PLOT_R - PLOT_L) / n));
         setView(c - Math.round(len / 2), c - Math.round(len / 2) + len - 1, n);
         render();
+        return;                              // 点击跳转: 旧 svg 已销毁, 不进入拖拽
       }
       // 轻量拖拽: 记起点, 拖动时只做 transform 反馈, 松手才重建一次
       const vlen = VIEW[1] - VIEW[0] + 1;
@@ -856,14 +865,23 @@ function render() {
     const applyTransform = () => {
       raf = 0;
       if (!PAN || !PAN.layer) return;
-      const dx = PAN.dx || 0;
-      PAN.layer.setAttribute("transform", "translate(" + dx.toFixed(1) + ",0)");
-      // 总览条窗口框同步: 主图位移dx换成bar数, 再换成总览条像素
+      // 仿射变换 x' = a*x + b: 与按新视窗重绘逐 bar 对齐, 平移/缩放通用
+      const a = PAN.tf ? PAN.tf.a : 1;
+      const b = PAN.tf ? PAN.tf.b : 0;
+      PAN.layer.setAttribute("transform", "translate(" + b.toFixed(2) + ",0) scale(" + a.toFixed(5) + ",1)");
+      // 总览条窗口框按 pending 视窗实时重算, 与主图同步
       const win = document.getElementById("ovwin");
-      if (win && PAN.slot > 0) {
+      if (win && PAN.pending) {
         const ovS = (PLOT_R - PLOT_L) / PAN.n;
-        const winDx = (dx / PAN.slot) * ovS;
-        win.setAttribute("transform", "translate(" + winDx.toFixed(1) + ",0)");
+        const x1 = PLOT_L + PAN.pending[0] * ovS;
+        const x2 = PLOT_L + (PAN.pending[1] + 1) * ovS;
+        const rs = win.children;
+        if (rs.length >= 3) {
+          rs[0].setAttribute("x", x1.toFixed(1));
+          rs[0].setAttribute("width", Math.max(x2 - x1, 2).toFixed(1));
+          rs[1].setAttribute("x", (x1 - 2.5).toFixed(1));
+          rs[2].setAttribute("x", (x2 - 2.5).toFixed(1));
+        }
       }
     };
     const scheduleTransform = () => { if (!raf) raf = requestAnimationFrame(applyTransform); };
@@ -886,27 +904,36 @@ function render() {
       const ovS = (PLOT_R - PLOT_L) / nn;
       const dxPx = qx - PAN.x0;
       const dOv = Math.round(dxPx / ovS);
-      const len = PAN.view0[1] - PAN.view0[0] + 1;
-      const slot = (PLOT_R - PLOT_L) / (len + (PAN.horizon || 0));
+      const Wpv = PLOT_R - PLOT_L;
+      const hz = PAN.horizon || 0;
+      const len0 = PAN.view0[1] - PAN.view0[0] + 1;
+      const slot0 = Wpv / (len0 + hz);
+      let ns = PAN.view0[0], ne = PAN.view0[1];
       if (PAN.mode === "P") {
-        const db = Math.round(dxPx / slot);
-        PAN.dx = -db * slot;                       // 视觉位移取整到 bar, 防文字抖
-        PAN.pending = [PAN.view0[0] - db, PAN.view0[1] - db];
-        scheduleTransform();
+        const db = Math.round(dxPx / slot0);       // 主图拖拽: 按主图 bar 宽取整
+        ns -= db; ne -= db;
       } else if (PAN.mode === "M") {
-        PAN.dx = dOv * ovS;
-        PAN.pending = [PAN.view0[0] + dOv, PAN.view0[1] + dOv];
-        scheduleTransform();
+        ns += dOv; ne += dOv;                      // 总览条窗口平移
       } else if (PAN.mode === "L") {
-        const ns = Math.min(PAN.view0[1] - MIN_VIEW + 1, PAN.view0[0] + dOv);
-        PAN.pending = [ns, PAN.view0[1]]; PAN.dx = 0; scheduleTransform();
+        ns = Math.min(ne - MIN_VIEW + 1, ns + dOv); // 左边缘缩放
       } else if (PAN.mode === "R") {
-        const ne = Math.max(PAN.view0[0] + MIN_VIEW - 1, PAN.view0[1] + dOv);
-        PAN.pending = [PAN.view0[0], ne]; PAN.dx = 0; scheduleTransform();
-      }
+        ne = Math.max(ns + MIN_VIEW - 1, ne + dOv); // 右边缘缩放
+      } else return;
+      // 预览边界: 整窗平移回合法区间, 松手时 setView 再做精确 clamp
+      if (ns < 0) { ne -= ns; ns = 0; }
+      if (ne > nn - 1) { ns -= ne - (nn - 1); ne = nn - 1; }
+      if (ns < 0) ns = 0;
+      // 仿射: 让"按原视窗画的内容"逐 bar 对齐到新视窗 (平移 a=1, 缩放 a≠1)
+      const slot1 = Wpv / (ne - ns + 1 + hz);
+      const a = slot1 / slot0;
+      const b = PLOT_L * (1 - a) - (ns - PAN.view0[0]) * slot1;
+      PAN.tf = { a, b };
+      PAN.pending = [ns, ne];
+      scheduleTransform();
     };
     const onUp = e2 => {
       if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      svg.classList.remove("panning");
       if (PAN && PAN.pending) {
         const nn = PAN.n;
         setView(PAN.pending[0], PAN.pending[1], nn);
