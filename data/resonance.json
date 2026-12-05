@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-05T03:24:32+08:00",
+ "generated_at": "2026-12-05T11:16:09+08:00",
  "method": "pivot-cluster resonance v1",
  "params": {
   "window_days": 3,
@@ -10,7 +10,7 @@
  "stats": {
   "top": {
    "clusters": 60,
-   "isolated": 116,
+   "isolated": 117,
    "hit_rate": 0.8657,
    "isolated_hit_rate": 0.7739,
    "fwd_mean": -0.038796,
@@ -27,7 +27,7 @@
    "gain_pct": 11.09
   }
  },
- "n_clusters": 488,
+ "n_clusters": 489,
  "n_resonance": 129,
  "events": [
   {
