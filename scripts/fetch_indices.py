@@ -128,6 +128,37 @@ def cross_check(main_k, other_k):
     return passed / len(common), max_dev
 
 
+def merge_fresh_tail(main_bars, others, got):
+    """主源按数量择优(保留长历史), 但若辅助源有更新的bar, 交叉验证通过后补齐末端。
+    根因: yahoo 常滞留2-3日且K线最多, 纯'数量优先'会选中滞后主源, 看板显示旧数据。
+    修复: 用最新辅助源的增量bar补齐(仅追加晚于主源末日期的bar), 不破坏长历史。
+    仅在重叠区价格口径一致(G5 通过率>=阈值)时融合, 防复权口径不同导致价格跳变。
+    返回 (bars, tail_source, added_count)。"""
+    if not others or not main_bars:
+        return main_bars, None, 0
+    main_last = main_bars[-1][0]
+    # 末日期最新的辅助源
+    cands = [(n, got[n]["klines"]) for n in others if got[n]["klines"]]
+    if not cands:
+        return main_bars, None, 0
+    best_src, best_bars = max(cands, key=lambda t: t[1][-1][0])
+    if best_bars[-1][0] <= main_last:
+        return main_bars, None, 0
+    ratio, _maxdev = cross_check(main_bars, best_bars)
+    if ratio < CROSS_MIN_RATIO:
+        return main_bars, None, 0          # 口径不一致, 不融合
+    seen = {b[0] for b in main_bars}
+    added = 0
+    for b in best_bars:
+        if b[0] > main_last and b[0] not in seen:
+            main_bars.append(b)
+            seen.add(b[0])
+            added += 1
+    if added:
+        main_bars.sort(key=lambda b: b[0])
+    return main_bars, best_src, added
+
+
 def main():
     now = datetime.now(TZ_CN)
     print("=== global-index-chanlun 取数 " + now.strftime("%Y-%m-%d %H:%M:%S") + " CST ===")
@@ -156,11 +187,17 @@ def main():
         # 主源择优: 存活源中数据量最多者(并列时按 东财>腾讯>Yahoo 优先级)
         prio = {"eastmoney": 0, "tencent": 1, "yahoo": 2}
         main_name = sorted(got, key=lambda n: (-len(got[n]["klines"]), prio[n]))[0]
-        bars = got[main_name]["klines"]
+        bars = list(got[main_name]["klines"])   # 复制: 融合 append 不污染 got 原始源
         others = [n for n in got if n != main_name]
 
+        # 新鲜度融合: 主源保留长历史, 但用交叉验证通过的新鲜源补齐末端增量bar。
+        # 防"数量优先选中滞后yahoo"导致看板显示旧数据(实测滞后2个交易日)。
+        pre_last = bars[-1][0] if bars else ""
+        bars, tail_src, tail_added = merge_fresh_tail(bars, others, got)
+        tail_note = (" | 末端补齐 +%d根(源%s): %s→%s" % (tail_added, tail_src, pre_last, bars[-1][0])) if tail_added else ""
+
         gate_report(key + ":G0-源可达", True,
-                    "主源 %s (%s); 存活源 %s" % (main_name, got[main_name]["meta"], ",".join(got) or "-"), results)
+                    "主源 %s (%s); 存活源 %s%s" % (main_name, got[main_name]["meta"], ",".join(got) or "-", tail_note), results)
         gate_report(key + ":G1-数据量", len(bars) >= 500, "拿到 %d 根日K" % len(bars), results)
         dates = [b[0] for b in bars]
         inc = all(dates[i] < dates[i + 1] for i in range(len(dates) - 1))
@@ -197,6 +234,8 @@ def main():
                 "name": cfg["name"], "market": cfg["market"], "tz": cfg["tz"],
                 "source": main_name, "sources_alive": list(got), "backup": cfg["tx"],
                 "single_source": len(got) < 2,
+                "tail_filled": tail_added > 0, "tail_source": tail_src, "tail_added": tail_added,
+                "pre_fill_last_date": pre_last,
                 "last_date": last_date, "count": len(bars), "klines": bars,
             }
         else:

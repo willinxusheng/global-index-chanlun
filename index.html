@@ -1258,7 +1258,20 @@ function loadAll() {
     })
     .then(d => {
       DATA = d;
-      el("gen").textContent = "生成于 " + d.generated_at.replace("T", " ") + " · CI 独家写盘 · 每交易日 18:35";
+      // 数据新鲜度: 取各指数最新K线日期, 落后>=2自然日显示醒目告警
+      // (根因: yahoo 主源常滞留2-3日, 曾致看板显示12-04数据而实际已12-08)
+      let maxLast = "";
+      Object.values(d.indices || {}).forEach(ix => { if (ix.last_date > maxLast) maxLast = ix.last_date; });
+      let freshHtml = "";
+      if (maxLast) {
+        const age = Math.floor((Date.now() - new Date(maxLast + "T00:00:00+08:00").getTime()) / 86400000);
+        if (age >= 2) {
+          freshHtml = ' · <span style="color:#f0524d;font-weight:700">⚠ 数据滞后 ' + age + ' 天（最新 ' + maxLast + '）</span>';
+        } else {
+          freshHtml = ' · 数据截至 ' + maxLast;
+        }
+      }
+      el("gen").innerHTML = "生成于 " + d.generated_at.replace("T", " ") + freshHtml + " · CI 独家写盘 · 每交易日 18:35";
       el("ver").textContent = (d.forecast_meta && d.forecast_meta.version) ? d.forecast_meta.version : "—";
       // 辅助数据失败不阻塞主图: 各自降级
       return Promise.all([

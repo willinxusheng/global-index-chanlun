@@ -39,7 +39,7 @@ def zigzag_pivots(bars, pct=ZIGZAG_PCT, confirmed_only=False):
             if c > ext_v:
                 ext_i, ext_v = i, c
             elif ext_v / c - 1 >= pct:
-                pivots.append((ext_i, bars[ext_i][0], "H" if trend > 0 or len(pivots) == 0 else "H"))
+                pivots.append((ext_i, bars[ext_i][0], "H"))  # 上涨趋势反转=高点; 原冗余三元两分支同为H, 等价简化
                 trend, ext_i, ext_v = -1, i, c
         if trend <= 0:
             if c < ext_v or (trend == 0 and c < bars[ext_i][2]):
