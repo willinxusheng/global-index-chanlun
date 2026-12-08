@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-08T07:59:16+08:00",
+ "generated_at": "2026-12-08T21:00:47+08:00",
  "method": "pivot-cluster resonance v1",
  "params": {
   "window_days": 3,
@@ -9,40 +9,27 @@
  },
  "stats": {
   "top": {
-   "clusters": 60,
+   "clusters": 61,
    "isolated": 116,
    "hit_rate": 0.8657,
-   "isolated_hit_rate": 0.7739,
+   "isolated_hit_rate": 0.7672,
    "fwd_mean": -0.038796,
-   "isolated_fwd_mean": -0.0214,
-   "gain_pct": 9.18
+   "isolated_fwd_mean": -0.02066,
+   "gain_pct": 9.85
   },
   "bottom": {
    "clusters": 69,
    "isolated": 101,
-   "hit_rate": 0.9135,
+   "hit_rate": 0.9142,
    "isolated_hit_rate": 0.802,
-   "fwd_mean": 0.052167,
+   "fwd_mean": 0.052397,
    "isolated_fwd_mean": 0.025595,
-   "gain_pct": 11.16
+   "gain_pct": 11.22
   }
  },
  "n_clusters": 489,
- "n_resonance": 129,
+ "n_resonance": 130,
  "events": [
-  {
-   "t0": "2025-10-08",
-   "t1": "2025-10-09",
-   "type": "H",
-   "markets": [
-    "n225",
-    "ndx",
-    "spx"
-   ],
-   "size": 3,
-   "fwd_mean": -0.21,
-   "hit": true
-  },
   {
    "t0": "2025-10-28",
    "t1": "2025-10-31",
@@ -351,7 +338,7 @@
     "spx"
    ],
    "size": 4,
-   "fwd_mean": 4.93,
+   "fwd_mean": 6.61,
    "hit": true
   },
   {
@@ -362,6 +349,17 @@
     "hsi",
     "ks11",
     "sh"
+   ],
+   "size": 3
+  },
+  {
+   "t0": "2026-12-01",
+   "t1": "2026-12-03",
+   "type": "H",
+   "markets": [
+    "ks11",
+    "n225",
+    "ndx"
    ],
    "size": 3
   }
