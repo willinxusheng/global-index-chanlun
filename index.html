@@ -128,6 +128,22 @@
   .mcard .v b { color: var(--text); font-weight: 650; }
   .mcard .v .big { font-size: 17px; font-weight: 650; letter-spacing: -.3px; }
 
+  /* ---------- Next-day strip ---------- */
+  #nextday { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 10px; }
+  .nd { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px 11px; min-width: 0; }
+  .nd .hd { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+  .nd .nm { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nd .dir { font-size: 15px; font-weight: 700; letter-spacing: -.2px; font-variant-numeric: tabular-nums; }
+  .nd .band { font-size: 12px; margin-top: 5px; font-variant-numeric: tabular-nums; letter-spacing: -.1px; }
+  .nd .sub { font-size: 10px; color: var(--muted-2); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .nd .sub b { color: var(--muted); font-weight: 600; }
+  .nd-note { color: var(--muted-2); font-size: 11px; line-height: 1.8; margin: 10px 2px 0; }
+  .nd-note b { color: var(--muted); }
+  /* 长标题 + 长说明在窄屏时换行而不折字 */
+  .sec-title.wraptitle { flex-wrap: wrap; row-gap: 3px; }
+  .sec-title.wraptitle .ttl { white-space: nowrap; }
+  .sec-title.wraptitle .hint { margin-left: 10px; text-align: left; white-space: normal; flex: 1 1 320px; }
+
   .badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 10px; font-weight: 600; margin-left: 3px; vertical-align: 1px; }
   .badge.b3 { background: #24b27318; color: #4fd39a; border: 1px solid #24b27344; }
   .badge.b2 { background: #e3b34118; color: #f0cc6a; border: 1px solid #e3b34144; }
@@ -242,11 +258,13 @@
   @media (max-width: 1180px) {
     #overview { grid-template-columns: repeat(3, 1fr); }
     .meta-strip { grid-template-columns: repeat(3, 1fr); }
+    #nextday { grid-template-columns: repeat(3, 1fr); }
   }
   @media (max-width: 720px) {
     body { padding: 14px 12px 30px; }
     .statbar { grid-template-columns: repeat(2, 1fr); }
     #overview { grid-template-columns: repeat(2, 1fr); }
+    #nextday { grid-template-columns: repeat(2, 1fr); }
     .meta-strip { grid-template-columns: repeat(2, 1fr); }
     .res-kpis { grid-template-columns: 1fr; }
     .div-kpis, .dv-grid, .pb-steps { grid-template-columns: 1fr; }
@@ -290,7 +308,13 @@
   <div class="stat"><div class="k">当前顶部共振</div><div class="v tnum" id="stat-active">—</div></div>
 </div>
 
-<div class="sec-title">全球概览 <span class="hint">点击卡片切换市场 · 红涨绿跌 · 迷你走势为近 60 交易日收盘</span></div>
+<div class="sec-title wraptitle"><span class="ttl">下一交易日 · 次日视角</span> <span class="hint">方向 = 三信号集成分（缠论40% + 趋势30% + 动量30%，含共振偏斜） · 区间 = 当日波动带（同口径缩放） · 命中率 = walk-forward 次日同向</span></div>
+<div id="nextday"></div>
+<div class="nd-note" id="nextday_note">
+  读法：<b>区间是你明天该接受的波动范围</b>，不是涨跌承诺——六市场次日带历史对称覆盖 <b>83.7%–84.7%</b>（每市场 n≈2200 个交易日）。次日方向命中率仅 <b>50%–59%</b>（韩股 59.4% 最高、恒生 50.3% 最低，接近随机），所以次日方向只作观察，不作为下单依据；做决策看下方「实战操作建议」的共振 + 背离 + 区间套组合。
+</div>
+
+<div class="sec-title">全球概览 <span class="hint">点击卡片切换市场 · 红涨绿跌 · 迷你走势为近 60 交易日收盘 · 卡片箭头为 10 交易日结构方向</span></div>
 <div id="overview"></div>
 
 <div class="sec-title">走势详情 <span class="hint">拖拽平移 · 滚轮缩放 · 触摸板横滑平移 · 总览条拖动/边缘缩放 · 双击复位 · 手机双指捏合</span></div>
@@ -423,6 +447,50 @@ function sparkline(bars, up) {
     '<polyline points="' + pts + '" fill="none" stroke="' + col + '" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>';
 }
 
+function nextDayView(idx, cov) {
+  // 次日视角: 与 10 日带同口径缩放 —— hw(1日) = k * σ * √1, k 已由 10 日 85% 覆盖校准
+  // 实证: 该带宽在 6 市场各 n≈2200 个交易日上对称覆盖 83.7%~84.7%
+  const bars = idx.klines, fc = idx.forecast, last = bars[bars.length - 1];
+  if (!fc || fc.ewma_sigma_pct == null || fc.k_vol == null) return null;
+  const close = last[2];
+  const sgPx = fc.ewma_sigma_pct / 100 * close;                       // 日波动(价格单位)
+  const sEff = Math.max(-1.3, Math.min(1.3, (fc.ensemble_score || 0) + 0.4 * (fc.res_bias || 0)));
+  const hw = fc.k_vol * sgPx;
+  return {
+    close: close, up: sEff >= 0, s: sEff,
+    lo: close - hw * (1 - 0.25 * sEff),
+    hi: close + hw * (1 + 0.25 * sEff),
+    hwPct: hw / close * 100,
+    hit: cov && cov.dir_sweep ? cov.dir_sweep["1"] : null,
+    n: cov ? cov.dir_sweep_n : null
+  };
+}
+
+function renderNextDay() {
+  const box = el("nextday"); if (!box || !DATA) return;
+  const ev = window.__eval;
+  let html = "";
+  Object.keys(DATA.indices).forEach(key => {
+    const idx = DATA.indices[key];
+    const nd = nextDayView(idx, ev && ev[key]);
+    if (!nd) {
+      html += '<div class="nd"><div class="hd"><span class="nm">' + idx.name + '</span></div>' +
+        '<div class="band" style="color:var(--muted-2)">结构不足</div></div>';
+      return;
+    }
+    const col = nd.up ? "var(--up)" : "var(--down)";
+    html += '<div class="nd">' +
+      '<div class="hd"><span class="nm">' + idx.market + ' · ' + idx.name + '</span>' +
+      '<span class="dir" style="color:' + col + '">' + (nd.up ? "↑" : "↓") + (nd.up ? "偏多" : "偏空") + '</span></div>' +
+      '<div class="band">' + fmt(nd.lo) + ' ~ ' + fmt(nd.hi) + '</div>' +
+      '<div class="sub">带宽 ±' + nd.hwPct.toFixed(2) + '% · 集成分 <b>' + nd.s.toFixed(2) + '</b></div>' +
+      '<div class="sub">次日同向 <b>' + (nd.hit != null ? (nd.hit * 100).toFixed(1) + '%' : '—') + '</b>' +
+      (nd.n ? ' <span style="color:var(--muted-2)">(n=' + nd.n + ')</span>' : '') + '</div>' +
+      '</div>';
+  });
+  box.innerHTML = html;
+}
+
 function renderOverview() {
   const box = el("overview"); box.innerHTML = "";
   const keys = Object.keys(DATA.indices);
@@ -434,7 +502,7 @@ function renderOverview() {
     const fc = idx.forecast;
     const dirUp = fc && fc.direction === "up";
     const dirHtml = fc
-      ? '<span class="ov-dir" style="color:' + (dirUp ? "var(--up)" : "var(--down)") + '">' + (dirUp ? "↑" : "↓") + ' ' + (dirUp ? "偏多" : "偏空") + '</span>'
+      ? '<span class="ov-dir" style="color:' + (dirUp ? "var(--up)" : "var(--down)") + '" title="日线结构方向 · 10 交易日口径">' + (dirUp ? "↑" : "↓") + '10日' + (dirUp ? "偏多" : "偏空") + '</span>'
       : '<span class="ov-dir" style="color:var(--muted-2)">—</span>';
     const rb = fc && fc.res_bias != null ? fc.res_bias : null;
     const resHtml = (rb != null && Math.abs(rb) >= 0.3)
@@ -1284,7 +1352,7 @@ function loadAll() {
     .then(([ev, re, dvEval, nsEval]) => {
       window.__nsEval = nsEval;
       renderGlobalStats(re, ev);
-      renderTabs(); renderOverview(); resetView(); render();
+      renderTabs(); renderOverview(); renderNextDay(); resetView(); render();
       renderDivergence(dvEval);
       renderPlaybook(re, dvEval);
       loading.style.display = "none";                       // 成功才移除遮罩
