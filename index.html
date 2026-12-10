@@ -308,10 +308,10 @@
   <div class="stat"><div class="k">当前顶部共振</div><div class="v tnum" id="stat-active">—</div></div>
 </div>
 
-<div class="sec-title wraptitle"><span class="ttl">下一交易日 · 次日视角</span> <span class="hint">方向 = 三信号集成分（缠论40% + 趋势30% + 动量30%，含共振偏斜） · 区间 = 当日波动带（同口径缩放） · 命中率 = walk-forward 次日同向</span></div>
+<div class="sec-title wraptitle"><span class="ttl">下一交易日 · 次日视角</span> <span class="hint">方向 = 三信号集成分（缠论40% + 趋势30% + 动量30%，含共振偏斜） · 区间 = 当日波动带（同口径缩放） · 命中率 = 仅强信号 |集成分|≥0.6 的 walk-forward 次日同向，与方向同口径</span></div>
 <div id="nextday"></div>
 <div class="nd-note" id="nextday_note">
-  读法：<b>区间是你明天该接受的波动范围</b>，不是涨跌承诺——六市场次日带历史对称覆盖 <b>83.7%–84.7%</b>（每市场 n≈2200 个交易日）。次日方向命中率仅 <b>50%–59%</b>（韩股 59.4% 最高、恒生 50.3% 最低，接近随机），所以次日方向只作观察，不作为下单依据；做决策看下方「实战操作建议」的共振 + 背离 + 区间套组合。
+  读法：<b>区间是你明天该接受的波动范围</b>，不是涨跌承诺——六市场次日带历史对称覆盖 <b>83.7%–84.7%</b>（每市场 n≈2200 个交易日）。命中率与展示方向同口径（含共振偏斜，仅 |集成分|≥0.6 的强信号样本统计），逐市场数值见各卡；弱信号不套用命中率，方向只作观察，不作为下单依据。
 </div>
 
 <div class="sec-title">全球概览 <span class="hint">点击卡片切换市场 · 红涨绿跌 · 迷你走势为近 60 交易日收盘 · 卡片箭头为 10 交易日结构方向</span></div>
@@ -449,20 +449,23 @@ function sparkline(bars, up) {
 
 function nextDayView(idx, cov) {
   // 次日视角: 与 10 日带同口径缩放 —— hw(1日) = k * σ * √1, k 已由 10 日 85% 覆盖校准
-  // 实证: 该带宽在 6 市场各 n≈2200 个交易日上对称覆盖 83.7%~84.7%
+  // 命中率口径必须与"方向"完全一致: 方向用 sEff(含共振偏斜), 故命中率取 dir_sweep_eff;
+  // 且只在 |sEff|>=0.6 的强信号样本上统计(与回测门槛一致), 弱信号不套用该命中率。
   const bars = idx.klines, fc = idx.forecast, last = bars[bars.length - 1];
   if (!fc || fc.ewma_sigma_pct == null || fc.k_vol == null) return null;
   const close = last[2];
   const sgPx = fc.ewma_sigma_pct / 100 * close;                       // 日波动(价格单位)
   const sEff = Math.max(-1.3, Math.min(1.3, (fc.ensemble_score || 0) + 0.4 * (fc.res_bias || 0)));
   const hw = fc.k_vol * sgPx;
+  const strong = Math.abs(sEff) >= 0.6;
+  const sw = cov && (cov.dir_sweep_eff || cov.dir_sweep);
   return {
-    close: close, up: sEff >= 0, s: sEff,
+    close: close, up: sEff >= 0, s: sEff, strong: strong,
     lo: close - hw * (1 - 0.25 * sEff),
     hi: close + hw * (1 + 0.25 * sEff),
     hwPct: hw / close * 100,
-    hit: cov && cov.dir_sweep ? cov.dir_sweep["1"] : null,
-    n: cov ? cov.dir_sweep_n : null
+    hit: strong && sw ? sw["1"] : null,
+    n: strong && cov ? (cov.dir_sweep_eff_n || cov.dir_sweep_n) : null
   };
 }
 
@@ -484,11 +487,25 @@ function renderNextDay() {
       '<span class="dir" style="color:' + col + '">' + (nd.up ? "↑" : "↓") + (nd.up ? "偏多" : "偏空") + '</span></div>' +
       '<div class="band">' + fmt(nd.lo) + ' ~ ' + fmt(nd.hi) + '</div>' +
       '<div class="sub">带宽 ±' + nd.hwPct.toFixed(2) + '% · 集成分 <b>' + nd.s.toFixed(2) + '</b></div>' +
-      '<div class="sub">次日同向 <b>' + (nd.hit != null ? (nd.hit * 100).toFixed(1) + '%' : '—') + '</b>' +
-      (nd.n ? ' <span style="color:var(--muted-2)">(n=' + nd.n + ')</span>' : '') + '</div>' +
+      '<div class="sub">' + (nd.hit != null
+        ? '次日同向 <b>' + (nd.hit * 100).toFixed(1) + '%</b>' + (nd.n ? ' <span style="color:var(--muted-2)">(n=' + nd.n + ')</span>' : '')
+        : '<span style="color:var(--muted-2)">信号弱 |s|&lt;0.6 · 不套用命中率</span>') + '</div>' +
       '</div>';
   });
   box.innerHTML = html;
+  // 说明文字按当日实时样本动态生成, 避免硬编码数字过时
+  const strong = Object.keys(DATA.indices).map(k => nextDayView(DATA.indices[k], ev && ev[k])).filter(x => x && x.hit != null);
+  const note = el("nextday_note");
+  if (note && strong.length) {
+    const hs = strong.map(x => x.hit);
+    const nn = strong.reduce((s, x) => s + (x.n || 0), 0);
+    note.innerHTML = '读法：<b>区间是你明天该接受的波动范围</b>，不是涨跌承诺——六市场次日带历史对称覆盖 ' +
+      '<b>83.7%–84.7%</b>（每市场 n≈2200 个交易日）。' +
+      '当日 <b>' + strong.length + '/6</b> 个市场达到强信号（|集成分|≥0.6），其次日同向命中率 ' +
+      '<b>' + (Math.min(...hs) * 100).toFixed(1) + '%–' + (Math.max(...hs) * 100).toFixed(1) + '%</b>（合计 n=' + nn + '）——' +
+      '统计上高于抛硬币，但边际有限，方向只作观察；弱信号市场不套用该命中率（避免把小样本条件概率当普适结论）。' +
+      '真要做决策，看下方「实战操作建议」的共振 + 背离 + 区间套组合。';
+  }
 }
 
 function renderOverview() {
@@ -518,12 +535,16 @@ function renderOverview() {
         : '');
     const b = document.createElement("button");
     b.className = "ov-card" + (key === CUR ? " active" : "");
+    const lagDays = Math.floor((Date.now() - new Date(last[0] + "T00:00:00+08:00").getTime()) / 86400000);
+    const lagHtml = lagDays >= 2
+      ? '<span title="该市场数据滞后 ' + lagDays + ' 天" style="color:#f0524d;font-weight:700;margin-right:4px;">⚠' + lagDays + 'd</span>'
+      : '';
     b.innerHTML =
       '<div class="ov-top"><span class="ov-mkt">' + idx.market + '</span>' + srcHtml + '</div>' +
       '<div class="ov-name">' + idx.name + '</div>' +
       '<div><span class="ov-price tnum">' + fmt(last[2]) + '</span><span class="ov-chg tnum" style="color:' + (up ? "var(--up)" : "var(--down)") + '">' + (up ? "+" : "") + chg.toFixed(2) + '%</span></div>' +
       '<div class="ov-spark">' + sparkline(bars, up) + '</div>' +
-      '<div class="ov-foot">' + dirHtml + resHtml + divHtml + '<span style="margin-left:auto;">' + last[0].slice(5) + '</span></div>';
+      '<div class="ov-foot">' + dirHtml + resHtml + divHtml + '<span style="margin-left:auto;">' + lagHtml + last[0].slice(5) + '</span></div>';
     b.onclick = () => selectMarket(key);
     box.appendChild(b);
   });
@@ -554,8 +575,13 @@ function renderMeta() {
     c3 += '<b style="color:' + (bull ? "var(--up)" : "var(--down)") + '">' + (bull ? "↑ 向上笔" : "↓ 向下笔") + '</b> ' +
       '<span class="tnum" style="font-size:11px;">' + fmt(fc.band[0]) + '~' + fmt(fc.band[1]) + '</span>';
     if (cov) {
+      // 只在"当前就是强信号"时展示该命中率: 它是 |sEff|>=0.6 条件样本的统计, 弱信号套用属误导
+      const sEffNow = Math.max(-1.3, Math.min(1.3, (fc.ensemble_score || 0) + 0.4 * (fc.res_bias || 0)));
+      const dh = Math.abs(sEffNow) >= 0.6
+        ? (cov.dir_sweep_eff ? cov.dir_sweep_eff["1"] : (cov.dir_sweep ? cov.dir_sweep["1"] : null))
+        : null;
       c3 += '<div style="color:var(--muted);font-size:10px;margin-top:3px;">终值覆盖 <b class="tnum">' + Math.round(cov.coverage * 100) + '%</b> / 带宽 <b class="tnum">' + cov.mean_width_pct + '%</b>' +
-        (cov.ensemble_dir_hit != null ? ' / 次日同向 <b class="tnum">' + Math.round(cov.ensemble_dir_hit * 100) + '%</b>' : "") + '</div>';
+        (dh != null ? ' / 强信号次日同向 <b class="tnum">' + Math.round(dh * 100) + '%</b>' : "") + '</div>';
     }
     if (fc.path_band) {
       c3 += '<div style="color:#39c5cf;font-size:10px;margin-top:2px;">路径包络 <b class="tnum">' + fmt(fc.path_band[0]) + '~' + fmt(fc.path_band[1]) + '</b>' +
@@ -1326,21 +1352,28 @@ function loadAll() {
     })
     .then(d => {
       DATA = d;
-      // 数据新鲜度: 取各指数最新K线日期, 落后>=2自然日显示醒目告警
-      // (根因: yahoo 主源常滞留2-3日, 曾致看板显示12-04数据而实际已12-08)
-      let maxLast = "";
-      Object.values(d.indices || {}).forEach(ix => { if (ix.last_date > maxLast) maxLast = ix.last_date; });
+      // 数据新鲜度: 逐个市场判断, 不能用"全市场最大日期"掩盖个别市场滞后
+      // (根因: 12-10 时 n225/ks11 有当日bar而 sh/hsi/spx/ndx 停在 12-09, maxLast=12-10 → 不告警, 用户误以为全同步)
+      const dayAge = ds => Math.floor((Date.now() - new Date(ds + "T00:00:00+08:00").getTime()) / 86400000);
+      const ents = Object.entries(d.indices || {}).filter(([, ix]) => ix.last_date);
+      const lastDates = ents.map(([, ix]) => ix.last_date);
+      const maxLast = lastDates.reduce((a, b) => (a > b ? a : b), "");
+      const minLast = lastDates.reduce((a, b) => (a && a < b ? a : b), maxLast);
+      const stale = ents.filter(([, ix]) => dayAge(ix.last_date) >= 2);
       let freshHtml = "";
       if (maxLast) {
-        const age = Math.floor((Date.now() - new Date(maxLast + "T00:00:00+08:00").getTime()) / 86400000);
-        if (age >= 2) {
-          freshHtml = ' · <span style="color:#f0524d;font-weight:700">⚠ 数据滞后 ' + age + ' 天（最新 ' + maxLast + '）</span>';
+        if (stale.length) {
+          freshHtml = ' · <span style="color:#f0524d;font-weight:700">⚠ ' + stale.length + ' 个市场滞后 ≥2 天（' +
+            stale.map(([, ix]) => ix.name + ' ' + ix.last_date).join('、') + '）</span>';
+        } else if (minLast !== maxLast) {
+          freshHtml = ' · 数据截至 ' + minLast + '~' + maxLast + '（<span style="color:#e3b341">跨市场不同步 · 见各卡</span>）';
         } else {
           freshHtml = ' · 数据截至 ' + maxLast;
         }
       }
       el("gen").innerHTML = "生成于 " + d.generated_at.replace("T", " ") + freshHtml + " · CI 独家写盘 · 每交易日 18:35";
       el("ver").textContent = (d.forecast_meta && d.forecast_meta.version) ? d.forecast_meta.version : "—";
+      window.__fresh = { maxLast: maxLast, minLast: minLast, stale: stale.map(([k]) => k) };
       // 辅助数据失败不阻塞主图: 各自降级
       return Promise.all([
         fetchJSON("data/forecast_eval.json", 12000).catch(() => null).then(ev => { window.__eval = ev; return ev; }),

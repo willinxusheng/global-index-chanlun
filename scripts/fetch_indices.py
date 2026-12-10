@@ -19,13 +19,48 @@ import sys
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 TZ_CN = timezone(timedelta(hours=8))
-LIMIT = 550
+# 2000 根 ≈ 8 年: 东财/腾讯/yahoo 单源均可独立撑起长历史。
+# 原 LIMIT=550 时历史长度实际只由 yahoo(10y) 供给, yahoo 一挂主源切到东财就只剩 550 根,
+# 回测样本骤减 → divergence 样本不足 REAL_EXIT=1 → 整个 CI 红、Pages 停止部署。
+LIMIT = 2000
 CROSS_TOL = 0.006
 CROSS_MIN_RATIO = 0.95
 FRESH_DAYS = 7
 RETRY = 3
+
+# 各市场"收盘定稿"时刻(市场本地时区, 含数据源定稿缓冲)。
+# 早于此刻的"当日 bar"一律视为盘中快照, 必须丢弃:
+# 根因实测 2026-12-10 —— CI 在北京 09:04 跑到(东京/首尔 10:04 盘中),
+# yahoo 返回当日未收盘快照被当完整日K写入, n225 收盘虚高 257.5 点(60071.54 vs 真实 59814.04),
+# ks11 虚高 28.7 点(5379.78 vs 5351.09), 且伪造出"数据已到 12-10"的假新鲜度。
+CLOSE_GRACE = {
+    "sh": (15, 10),     # 上证 15:00 CST
+    "hsi": (16, 10),    # 恒生 16:00 HKT
+    "spx": (16, 10),    # 标普 16:00 ET
+    "ndx": (16, 10),    # 纳指 16:00 ET
+    "ks11": (15, 40),   # KOSPI 15:30 KST
+    "n225": (15, 10),   # 日经 15:00 JST
+}
+
+
+def drop_unclosed_today(bars, cfg, now_cn):
+    """丢弃"该市场当日尚未收盘"的末根 bar(盘中快照污染)。
+    必须在 merge_fresh_tail 之后调用: 主源+辅助源融合都可能带入盘中 bar。
+    返回 (bars, dropped_date|None)。"""
+    if not bars or len(bars) < 2:
+        return bars, None
+    try:
+        local = now_cn.astimezone(ZoneInfo(cfg["tz"]))
+    except Exception:
+        return bars, None
+    hh, mm = CLOSE_GRACE.get(cfg["key"], (23, 59))
+    if bars[-1][0] == local.date().isoformat() and (local.hour, local.minute) < (hh, mm):
+        return bars[:-1], bars[-1][0]
+    return bars, None
+
 
 INDICES = [
     {"key": "sh",   "name": "上证指数",  "em": "1.000001", "tx": "sh000001", "yahoo": "000001.SS", "market": "A股", "tz": "Asia/Shanghai"},
@@ -79,7 +114,8 @@ def fetch_tx(code: str, lmt: int):
     raw = http_get_json(TX_URL.format(code=code, lmt=lmt))
     node = (((raw or {}).get("data") or {}).get(code) or {})
     out = []
-    for p in node.get("day") or []:
+    # qfq 请求下腾讯对个股返回 qfqday、对指数/港股返回 day; 只读 day 会让个股源静默返空
+    for p in (node.get("qfqday") or node.get("day") or []):
         out.append([p[0], float(p[1]), float(p[2]), float(p[3]), float(p[4]), float(p[5])])
     return {"klines": out, "meta": "tx bars=%d" % len(out)}
 
@@ -116,7 +152,7 @@ def gate_report(name: str, ok: bool, detail: str, results: list):
 
 def cross_check(main_k, other_k):
     other_map = {k[0]: k[2] for k in other_k}
-    common = [k for k in main_k if k[0] in other_map][-30:]
+    common = [k for k in main_k if k[0] in other_map and other_map[k[0]]][-30:]
     if not common:
         return 0.0, float("inf")
     passed, max_dev = 0, 0.0
@@ -195,9 +231,12 @@ def main():
         pre_last = bars[-1][0] if bars else ""
         bars, tail_src, tail_added = merge_fresh_tail(bars, others, got)
         tail_note = (" | 末端补齐 +%d根(源%s): %s→%s" % (tail_added, tail_src, pre_last, bars[-1][0])) if tail_added else ""
+        # 收盘闸门: 融合后仍可能带当日盘中快照(亚洲市场在 CI 运行时正盘中), 必须剔除
+        bars, intraday_dropped = drop_unclosed_today(bars, cfg, now)
+        drop_note = (" | ⏳丢弃盘中未收盘 bar %s" % intraday_dropped) if intraday_dropped else ""
 
         gate_report(key + ":G0-源可达", True,
-                    "主源 %s (%s); 存活源 %s%s" % (main_name, got[main_name]["meta"], ",".join(got) or "-", tail_note), results)
+                    "主源 %s (%s); 存活源 %s%s%s" % (main_name, got[main_name]["meta"], ",".join(got) or "-", tail_note, drop_note), results)
         gate_report(key + ":G1-数据量", len(bars) >= 500, "拿到 %d 根日K" % len(bars), results)
         dates = [b[0] for b in bars]
         inc = all(dates[i] < dates[i + 1] for i in range(len(dates) - 1))
@@ -235,7 +274,7 @@ def main():
                 "source": main_name, "sources_alive": list(got), "backup": cfg["tx"],
                 "single_source": len(got) < 2,
                 "tail_filled": tail_added > 0, "tail_source": tail_src, "tail_added": tail_added,
-                "pre_fill_last_date": pre_last,
+                "pre_fill_last_date": pre_last, "intraday_dropped": intraday_dropped,
                 "last_date": last_date, "count": len(bars), "klines": bars,
             }
         else:

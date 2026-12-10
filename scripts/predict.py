@@ -354,6 +354,8 @@ def evaluate_ab(bars, res_list=None):
     pterm_hit = 0            # 路径带同时框住终值的次数
     v2w, v0w, v1w, abw, pw = [], [], [], [], []
     dir_sweep = {h: [0, 0] for h in (1, 3, 5, 10)}      # |sc|>=0.6 样本: [hits, n]
+    # |sc_eff|>=0.6 样本(含共振偏斜, 与前端展示方向同口径) —— 修复"回测口径纯 sc / 前端方向含 bias"不一致
+    dir_eff_sweep = {h: [0, 0] for h in (1, 3, 5, 10)}
     res_dir = [0, 0]                                     # |bias|>=0.3 样本 10 日方向
     all_dir = [0, 0]                                     # 全样本 10 日方向基线
     for i in states:
@@ -367,6 +369,11 @@ def evaluate_ab(bars, res_list=None):
                 dir_sweep[h][1] += 1
                 if (sc > 0 and bars[i + h][2] >= c) or (sc < 0 and bars[i + h][2] <= c):
                     dir_sweep[h][0] += 1
+        for h in dir_eff_sweep:
+            if abs(sc_eff) >= 0.6 and i + h < n:
+                dir_eff_sweep[h][1] += 1
+                if (sc_eff > 0 and bars[i + h][2] >= c) or (sc_eff < 0 and bars[i + h][2] <= c):
+                    dir_eff_sweep[h][0] += 1
         fwd10 = (bars[i + HORIZON][2] / c - 1) if i + HORIZON < n else None
         if fwd10 is not None:
             all_dir[1] += 1
@@ -426,6 +433,8 @@ def evaluate_ab(bars, res_list=None):
         "cal_curve": [[k, round(c, 4)] for k, c in curve],
         "dir_sweep": {str(h): (round(a / b, 4) if b else None) for h, (a, b) in dir_sweep.items()},
         "dir_sweep_n": dir_sweep[1][1],
+        "dir_sweep_eff": {str(h): (round(a / b, 4) if b else None) for h, (a, b) in dir_eff_sweep.items()},
+        "dir_sweep_eff_n": dir_eff_sweep[1][1],
         "res_dir_hit": round(res_dir[0] / res_dir[1], 4) if res_dir[1] else None,
         "res_dir_n": res_dir[1],
         "all_dir_hit": round(all_dir[0] / all_dir[1], 4) if all_dir[1] else None,
