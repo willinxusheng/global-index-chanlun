@@ -97,8 +97,23 @@ jobs:
         with:
           enablement: true
 
-      - name: Deploy GitHub Pages
+      - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: .
-      - uses: actions/deploy-pages@v4
+
+      # deploy-pages 存在已知竞态: upload 刚落地时它去查 artifact metadata 可能查不到,
+      # 报 "No artifacts named github-pages were found"(实测 2026-12-10 run 32, artifact 实际已上传 444KB)。
+      # 用 continue-on-error + 一次重试消除该偶发失败, 避免整条数据链白跑。
+      - name: Deploy GitHub Pages
+        id: deploy_pages
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Wait for artifact metadata
+        if: steps.deploy_pages.outcome == 'failure'
+        run: sleep 20
+
+      - name: Redeploy GitHub Pages (retry once)
+        if: steps.deploy_pages.outcome == 'failure'
+        uses: actions/deploy-pages@v4
