@@ -35,6 +35,10 @@ WF_START = 0.5        # walk-forward 起步(与骨架一致)
 # 属两级别严重分歧的退化带 —— 例 2026-12-11 hsi: L2 仅 27 点(0.12%), 却谎标"85% 置信 ±6 日",
 # 实际价格必然跌破, 严重误导。此时应回落 L1 宽口径并如实降置信, 不给出虚假窄带。
 MIN_L2_SHRINK = 0.15
+# L3(60分钟) 相对 L1 的最小收窄比: L2 已收窄到 L1 的 ~35%, 若 L2→L3 再收窄导致 L3/L1 < 25%,
+# 累积收窄超 75% 属擦边退化 —— 例 2026-12-11 sh: L3=0.80% / L1=8.04% = 10% 的 ±2 日带,
+# 对日波动 1.5% 的指数 2 日内几乎必跌破, 病态窄带。故对 L3 额外校验 L3/L1 下限, 不达标回落父级。
+MIN_L3_VS_L1 = 0.25
 METHOD = "chan-nested W⊃D⊃M v2"
 EM_M_URL = ("https://push2his.eastmoney.com/api/qt/stock/kline/get"
             "?secid={secid}&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56"
@@ -210,7 +214,9 @@ def _l3_refine(minute, parent_band, leg_dir):
         return None
     return {"window_days": WIN_L3,
             "price_lo": round(lo2, 4), "price_hi": round(hi2, 4),
-            "confidence": 0.9, "level": "M"}
+            # 60分钟锚点为实验级(无 walk-forward 验证), 置信不得高于已验证的日线级(0.85),
+            # 原为 0.9 —— 最窄的带标最高置信属虚假精确, 降为 0.8 保守值。
+            "confidence": 0.8, "level": "M"}
 
 
 def nested_signal(hist, minute=None):
@@ -228,6 +234,12 @@ def nested_signal(hist, minute=None):
             l3 = _l3_refine(minute, (base["price_lo"], base["price_hi"]), wl["leg"])
         except Exception:
             l3 = None
+        # 累积收窄保护: L3 相对 L1 宽度不足 MIN_L3_VS_L1 视为多层擦边退化, 回落父级(见常量注释)
+        if l3:
+            l1w = wl["band"][1] - wl["band"][0]
+            l3w = l3["price_hi"] - l3["price_lo"]
+            if l1w > 0 and l3w < MIN_L3_VS_L1 * l1w:
+                l3 = None
         if l3:
             l3["l1_band"] = [round(wl["band"][0], 4), round(wl["band"][1], 4)]
             l3["l1_window"] = WIN_L1
