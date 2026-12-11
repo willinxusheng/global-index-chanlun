@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-10T20:06:02+08:00",
+ "generated_at": "2026-12-11T11:47:29+08:00",
  "method": "pivot-cluster resonance v1",
  "params": {
   "window_days": 3,
@@ -361,9 +361,10 @@
    "markets": [
     "ks11",
     "n225",
-    "ndx"
+    "ndx",
+    "spx"
    ],
-   "size": 3
+   "size": 4
   }
  ],
  "active": []

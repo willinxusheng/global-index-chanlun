@@ -37,17 +37,17 @@
  },
  "spx": {
   "nested": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.6629,
-   "pivot_hit_rate": 0.3522,
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.6632,
+   "pivot_hit_rate": 0.3527,
    "mean_width_pct": 4.9
   },
   "l1_only": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.7857,
-   "pivot_hit_rate": 0.51,
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.7858,
+   "pivot_hit_rate": 0.5104,
    "mean_width_pct": 7.29
   },
   "shrink_ratio": 0.3278,
@@ -55,20 +55,20 @@
  },
  "ndx": {
   "nested": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.6645,
-   "pivot_hit_rate": 0.3761,
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.6648,
+   "pivot_hit_rate": 0.3766,
    "mean_width_pct": 6.4
   },
   "l1_only": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.8351,
-   "pivot_hit_rate": 0.588,
-   "mean_width_pct": 10.01
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.8352,
+   "pivot_hit_rate": 0.5884,
+   "mean_width_pct": 10.0
   },
-  "shrink_ratio": 0.3606,
+  "shrink_ratio": 0.36,
   "method": "chan-nested W⊃D⊃M v2"
  },
  "ks11": {
