@@ -31,6 +31,10 @@ WIN_L2 = 6            # 日线级精化时间窗 ±6 交易日
 WIN_L3 = 2            # 60分钟锚点时间窗 ±2 交易日
 FIB = 0.618
 WF_START = 0.5        # walk-forward 起步(与骨架一致)
+# L2 精化带相对 L1 的最小收窄比保护: 若日线段与周线带只"擦边"重叠(交集宽度 < L1 的 15%),
+# 属两级别严重分歧的退化带 —— 例 2026-12-11 hsi: L2 仅 27 点(0.12%), 却谎标"85% 置信 ±6 日",
+# 实际价格必然跌破, 严重误导。此时应回落 L1 宽口径并如实降置信, 不给出虚假窄带。
+MIN_L2_SHRINK = 0.15
 METHOD = "chan-nested W⊃D⊃M v2"
 EM_M_URL = ("https://push2his.eastmoney.com/api/qt/stock/kline/get"
             "?secid={secid}&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56"
@@ -161,6 +165,10 @@ def _l2_refine(win, wl):
     hi2 = min(hi, wl["band"][1])
     if lo2 >= hi2:
         return None
+    # 退化带保护: 交集宽度不到 L1 的 MIN_L2_SHRINK 视为擦边, 回落 L1(见常量注释实证)
+    l1w = wl["band"][1] - wl["band"][0]
+    if l1w > 0 and (hi2 - lo2) < MIN_L2_SHRINK * l1w:
+        return None
     return {"window_days": WIN_L2,
             "price_lo": round(lo2, 4), "price_hi": round(hi2, 4),
             "confidence": 0.85, "level": "D",
@@ -195,6 +203,10 @@ def _l3_refine(minute, parent_band, leg_dir):
     lo2 = max(lo, parent_band[0])
     hi2 = min(hi, parent_band[1])
     if lo2 >= hi2:
+        return None
+    # 退化带保护(同 _l2_refine): 交集不到父带的 MIN_L2_SHRINK 视为擦边, 回落父级
+    pw = parent_band[1] - parent_band[0]
+    if pw > 0 and (hi2 - lo2) < MIN_L2_SHRINK * pw:
         return None
     return {"window_days": WIN_L3,
             "price_lo": round(lo2, 4), "price_hi": round(hi2, 4),
