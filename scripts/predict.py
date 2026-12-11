@@ -304,7 +304,8 @@ def evaluate_ab(bars, res_list=None):
                 if i >= split:
                     continue
                 st, c, a, vol_px, sc, bias, hi_p, lo_p = states[i]
-                lo, hi = band_v1(st, c, states[i][vol_key], sc + RES_SKEW * bias, k)
+                # 与 holdout/forecast 统一口径: clamp 到 ±1.3(原此处未 clamp, 校准极端时带宽有偏差)
+                lo, hi = band_v1(st, c, states[i][vol_key], clamp(sc + RES_SKEW * bias, -1.3, 1.3), k)
                 if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi and lo > 0):
                     continue
                 s += 1

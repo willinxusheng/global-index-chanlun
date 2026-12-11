@@ -164,35 +164,68 @@ def cross_check(main_k, other_k):
     return passed / len(common), max_dev
 
 
+def _seam_sigma_pct(main_bars, lookback=250):
+    """主源近 lookback 日单日收益标准差(百分比), 用于自适应跳空阈值。不足则保守回退。"""
+    win = main_bars[-lookback:]
+    rets = []
+    for i in range(1, len(win)):
+        if win[i - 1][2] > 0:
+            rets.append(abs(win[i][2] / win[i - 1][2] - 1))
+    if len(rets) < 20:
+        return 1.5
+    m = sum(rets) / len(rets)
+    var = sum((r - m) ** 2 for r in rets) / len(rets)
+    return max(0.5, (var ** 0.5) * 100)
+
+
 def merge_fresh_tail(main_bars, others, got):
     """主源按数量择优(保留长历史), 但若辅助源有更新的bar, 交叉验证通过后补齐末端。
     根因: yahoo 常滞留2-3日且K线最多, 纯'数量优先'会选中滞后主源, 看板显示旧数据。
     修复: 用最新辅助源的增量bar补齐(仅追加晚于主源末日期的bar), 不破坏长历史。
     仅在重叠区价格口径一致(G5 通过率>=阈值)时融合, 防复权口径不同导致价格跳变。
-    返回 (bars, tail_source, added_count)。"""
+    返回 (bars, tail_source, added_count, reject_reason)。
+
+    [P0 接缝跳空闸] 原实现只在重叠区校验整体通过率, 却无差别接受末端所有增量 bar;
+    辅助源末根若单日错价(+20%)或复权口径跳变(+15%)会被静默写入, 且 downstream G5
+    拿"融合后(含坏bar)"与"同一来源"比对, 恰恰查不出(故障注入 2026-12-11 实证)。
+    故逐根校验新增 bar 相对前一根的日收益, 超 max(8%, 7σ) 即拒整段融合(宁缺毋滥:
+    主源滞后但正确, 前端已逐市场滞后告警兜底), 并从返回值带出拒绝原因供诊断。"""
     if not others or not main_bars:
-        return main_bars, None, 0
+        return main_bars, None, 0, None
     main_last = main_bars[-1][0]
     # 末日期最新的辅助源
     cands = [(n, got[n]["klines"]) for n in others if got[n]["klines"]]
     if not cands:
-        return main_bars, None, 0
+        return main_bars, None, 0, None
     best_src, best_bars = max(cands, key=lambda t: t[1][-1][0])
     if best_bars[-1][0] <= main_last:
-        return main_bars, None, 0
+        return main_bars, None, 0, None
     ratio, _maxdev = cross_check(main_bars, best_bars)
     if ratio < CROSS_MIN_RATIO:
-        return main_bars, None, 0          # 口径不一致, 不融合
+        return main_bars, None, 0, "重叠区口径不一致(通过率%.0f%%)" % (ratio * 100)
+
+    # 待补的增量 bar(晚于主源末根)
     seen = {b[0] for b in main_bars}
-    added = 0
-    for b in best_bars:
-        if b[0] > main_last and b[0] not in seen:
-            main_bars.append(b)
-            seen.add(b[0])
-            added += 1
-    if added:
-        main_bars.sort(key=lambda b: b[0])
-    return main_bars, best_src, added
+    new_bars = [b for b in best_bars if b[0] > main_last and b[0] not in seen]
+    if not new_bars:
+        return main_bars, None, 0, None
+
+    # 接缝跳空闸: prev_close 从主源末根接起, 逐根检查新增 bar 的日收益
+    thr = max(0.08, 7.0 * _seam_sigma_pct(main_bars) / 100.0)
+    prev_close = main_bars[-1][2]
+    for b in new_bars:
+        if prev_close > 0:
+            step = abs(b[2] / prev_close - 1)
+            if step > thr:
+                return main_bars, None, 0, (
+                    "接缝跳空 %.1f%% > 阈值 %.1f%% (源%s %s close %.2f vs 前值 %.2f)" % (
+                        step * 100, thr * 100, best_src, b[0], b[2], prev_close))
+        prev_close = b[2]
+
+    for b in new_bars:
+        main_bars.append(b)
+    main_bars.sort(key=lambda b: b[0])
+    return main_bars, best_src, len(new_bars), None
 
 
 def main():
@@ -229,8 +262,10 @@ def main():
         # 新鲜度融合: 主源保留长历史, 但用交叉验证通过的新鲜源补齐末端增量bar。
         # 防"数量优先选中滞后yahoo"导致看板显示旧数据(实测滞后2个交易日)。
         pre_last = bars[-1][0] if bars else ""
-        bars, tail_src, tail_added = merge_fresh_tail(bars, others, got)
+        bars, tail_src, tail_added, tail_reject = merge_fresh_tail(bars, others, got)
         tail_note = (" | 末端补齐 +%d根(源%s): %s→%s" % (tail_added, tail_src, pre_last, bars[-1][0])) if tail_added else ""
+        if tail_reject:
+            tail_note += " | ⚠拒绝融合: " + tail_reject
         # 收盘闸门: 融合后仍可能带当日盘中快照(亚洲市场在 CI 运行时正盘中), 必须剔除
         bars, intraday_dropped = drop_unclosed_today(bars, cfg, now)
         drop_note = (" | ⏳丢弃盘中未收盘 bar %s" % intraday_dropped) if intraday_dropped else ""

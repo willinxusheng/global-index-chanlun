@@ -460,7 +460,7 @@ function nextDayView(idx, cov) {
   const strong = Math.abs(sEff) >= 0.6;
   const sw = cov && (cov.dir_sweep_eff || cov.dir_sweep);
   return {
-    close: close, up: sEff >= 0, s: sEff, strong: strong,
+    close: close, up: sEff >= 0, s: sEff, strong: strong, asof: last[0],
     lo: close - hw * (1 - 0.25 * sEff),
     hi: close + hw * (1 + 0.25 * sEff),
     hwPct: hw / close * 100,
@@ -483,7 +483,8 @@ function renderNextDay() {
     }
     const col = nd.up ? "var(--up)" : "var(--down)";
     html += '<div class="nd">' +
-      '<div class="hd"><span class="nm">' + idx.market + ' · ' + idx.name + '</span>' +
+      '<div class="hd"><span class="nm">' + idx.market + ' · ' + idx.name +
+      (nd.asof ? ' <span style="color:var(--muted-2)">' + nd.asof.slice(5) + '</span>' : '') + '</span>' +
       '<span class="dir" style="color:' + col + '">' + (nd.up ? "↑" : "↓") + (nd.up ? "偏多" : "偏空") + '</span></div>' +
       '<div class="band">' + fmt(nd.lo) + ' ~ ' + fmt(nd.hi) + '</div>' +
       '<div class="sub">带宽 ±' + nd.hwPct.toFixed(2) + '% · 集成分 <b>' + nd.s.toFixed(2) + '</b></div>' +
