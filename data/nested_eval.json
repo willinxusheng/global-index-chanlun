@@ -41,7 +41,7 @@
    "emitted": 1256,
    "hit_rate": 0.7174,
    "pivot_hit_rate": 0.4132,
-   "mean_width_pct": 5.71
+   "mean_width_pct": 5.72
   },
   "l1_only": {
    "steps": 1256,
@@ -50,7 +50,7 @@
    "pivot_hit_rate": 0.5104,
    "mean_width_pct": 7.29
   },
-  "shrink_ratio": 0.2167,
+  "shrink_ratio": 0.2154,
   "method": "chan-nested W⊃D⊃M v2"
  },
  "ndx": {
