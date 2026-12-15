@@ -22,17 +22,17 @@
    "steps": 1229,
    "emitted": 1229,
    "hit_rate": 0.7754,
-   "pivot_hit_rate": 0.4719,
-   "mean_width_pct": 8.51
+   "pivot_hit_rate": 0.4662,
+   "mean_width_pct": 8.5
   },
   "l1_only": {
    "steps": 1229,
    "emitted": 1229,
    "hit_rate": 0.8454,
-   "pivot_hit_rate": 0.6208,
-   "mean_width_pct": 11.69
+   "pivot_hit_rate": 0.6151,
+   "mean_width_pct": 11.68
   },
-  "shrink_ratio": 0.272,
+  "shrink_ratio": 0.2723,
   "method": "chan-nested W⊃D⊃M v2"
  },
  "spx": {

@@ -125,7 +125,7 @@
   "cal_curve": [
    [
     1.0,
-    0.6982
+    0.6972
    ],
    [
     1.4,
@@ -210,9 +210,9 @@
    "10": 0.5476
   },
   "dir_sweep_eff_n": 168,
-  "res_dir_hit": 0.7979,
-  "res_dir_n": 94,
-  "all_dir_hit": 0.4464,
+  "res_dir_hit": 0.7895,
+  "res_dir_n": 95,
+  "all_dir_hit": 0.4478,
   "k_path": 1.8,
   "path_train_cov": 0.8394,
   "path_coverage": 0.8352,
