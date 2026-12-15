@@ -37,35 +37,35 @@
  },
  "spx": {
   "nested": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.7171,
-   "pivot_hit_rate": 0.4135,
-   "mean_width_pct": 5.72
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.7174,
+   "pivot_hit_rate": 0.414,
+   "mean_width_pct": 5.73
   },
   "l1_only": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.7857,
-   "pivot_hit_rate": 0.5108,
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.7858,
+   "pivot_hit_rate": 0.5111,
    "mean_width_pct": 7.29
   },
-  "shrink_ratio": 0.2154,
+  "shrink_ratio": 0.214,
   "method": "chan-nested W⊃D⊃M v2"
  },
  "ndx": {
   "nested": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.7546,
-   "pivot_hit_rate": 0.4622,
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.7548,
+   "pivot_hit_rate": 0.4626,
    "mean_width_pct": 7.97
   },
   "l1_only": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.8351,
-   "pivot_hit_rate": 0.5888,
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.8352,
+   "pivot_hit_rate": 0.5892,
    "mean_width_pct": 10.0
   },
   "shrink_ratio": 0.203,
@@ -73,35 +73,35 @@
  },
  "ks11": {
   "nested": {
-   "steps": 1223,
-   "emitted": 1223,
-   "hit_rate": 0.7539,
-   "pivot_hit_rate": 0.498,
+   "steps": 1222,
+   "emitted": 1222,
+   "hit_rate": 0.7537,
+   "pivot_hit_rate": 0.4975,
    "mean_width_pct": 8.47
   },
   "l1_only": {
-   "steps": 1223,
-   "emitted": 1223,
-   "hit_rate": 0.8496,
-   "pivot_hit_rate": 0.628,
-   "mean_width_pct": 11.85
+   "steps": 1222,
+   "emitted": 1222,
+   "hit_rate": 0.8494,
+   "pivot_hit_rate": 0.6277,
+   "mean_width_pct": 11.84
   },
-  "shrink_ratio": 0.2852,
+  "shrink_ratio": 0.2846,
   "method": "chan-nested W⊃D⊃M v2"
  },
  "n225": {
   "nested": {
-   "steps": 1220,
-   "emitted": 1220,
-   "hit_rate": 0.7779,
-   "pivot_hit_rate": 0.4639,
+   "steps": 1219,
+   "emitted": 1219,
+   "hit_rate": 0.7777,
+   "pivot_hit_rate": 0.4635,
    "mean_width_pct": 6.89
   },
   "l1_only": {
-   "steps": 1220,
-   "emitted": 1220,
-   "hit_rate": 0.8451,
-   "pivot_hit_rate": 0.577,
+   "steps": 1219,
+   "emitted": 1219,
+   "hit_rate": 0.845,
+   "pivot_hit_rate": 0.5767,
    "mean_width_pct": 9.32
   },
   "shrink_ratio": 0.2607,

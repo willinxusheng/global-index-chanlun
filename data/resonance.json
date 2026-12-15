@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-15T19:39:00+08:00",
+ "generated_at": "2026-12-16T00:13:06+08:00",
  "method": "pivot-cluster resonance v1",
  "params": {
   "window_days": 3,
@@ -11,11 +11,11 @@
   "top": {
    "clusters": 61,
    "isolated": 116,
-   "hit_rate": 0.8664,
+   "hit_rate": 0.867,
    "isolated_hit_rate": 0.7672,
-   "fwd_mean": -0.038732,
+   "fwd_mean": -0.038816,
    "isolated_fwd_mean": -0.02066,
-   "gain_pct": 9.91
+   "gain_pct": 9.97
   },
   "bottom": {
    "clusters": 69,
@@ -366,7 +366,7 @@
     "spx"
    ],
    "size": 5,
-   "fwd_mean": -2.49,
+   "fwd_mean": -4.09,
    "hit": true
   }
  ],
