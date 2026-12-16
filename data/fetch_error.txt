@@ -1,18 +1,18 @@
-=== 2026-12-16 15:08:22 门禁 40/42 绿 ===
-OK  sh:G0-源可达 | 主源 yahoo (yahoo bars=2425); 存活源 eastmoney,tencent,yahoo | ⏳丢弃盘中未收盘 bar 2026-12-16
-OK  sh:G1-数据量 | 拿到 2424 根日K
-OK  sh:G2-日期递增 | 首 2016-12-16 末 2026-12-14
-OK  sh:G3-新鲜度 | 末根 2026-12-14, 容差 7 天
-OK  sh:G4-OHLC合法 | 异常 0 / 2424 根
+=== 2026-12-16 17:56:55 门禁 40/42 绿 ===
+OK  sh:G0-源可达 | 主源 yahoo (yahoo bars=2425); 存活源 eastmoney,tencent,yahoo
+OK  sh:G1-数据量 | 拿到 2425 根日K
+OK  sh:G2-日期递增 | 首 2016-12-16 末 2026-12-16
+OK  sh:G3-新鲜度 | 末根 2026-12-16, 容差 7 天
+OK  sh:G4-OHLC合法 | 异常 0 / 2425 根
 OK  sh:G5-双源交叉 | 对源 eastmoney 通过率 100% (阈值95%), 最大偏差 0.000%
-OK  sh:G6-无NaN | 2424 根全部可序列化
-OK  hsi:G0-源可达 | 主源 yahoo (yahoo bars=2459); 存活源 tencent,yahoo | ⏳丢弃盘中未收盘 bar 2026-12-16
-OK  hsi:G1-数据量 | 拿到 2458 根日K
-OK  hsi:G2-日期递增 | 首 2016-12-16 末 2026-12-14
-OK  hsi:G3-新鲜度 | 末根 2026-12-14, 容差 7 天
-OK  hsi:G4-OHLC合法 | 异常 0 / 2458 根
-OK  hsi:G5-双源交叉 | 对源 tencent 通过率 100% (阈值95%), 最大偏差 0.000%
-OK  hsi:G6-无NaN | 2458 根全部可序列化
+OK  sh:G6-无NaN | 2425 根全部可序列化
+OK  hsi:G0-源可达 | 主源 yahoo (yahoo bars=2459); 存活源 eastmoney,tencent,yahoo
+OK  hsi:G1-数据量 | 拿到 2459 根日K
+OK  hsi:G2-日期递增 | 首 2016-12-16 末 2026-12-16
+OK  hsi:G3-新鲜度 | 末根 2026-12-16, 容差 7 天
+OK  hsi:G4-OHLC合法 | 异常 0 / 2459 根
+OK  hsi:G5-双源交叉 | 对源 eastmoney 通过率 100% (阈值95%), 最大偏差 0.000%
+OK  hsi:G6-无NaN | 2459 根全部可序列化
 OK  spx:G0-源可达 | 主源 yahoo (yahoo bars=2511); 存活源 tencent,yahoo | ⚠拒绝融合: 重叠区口径不一致(通过率0%)
 OK  spx:G1-数据量 | 拿到 2511 根日K
 OK  spx:G2-日期递增 | 首 2016-12-16 末 2026-12-14
@@ -44,8 +44,6 @@ OK  n225:G6-无NaN | 2440 根全部可序列化
 
 === 重试诊断(最多200条) ===
 hsi/eastmoney retry1: RemoteDisconnected('Remote end closed connection without response')
-hsi/eastmoney retry2: RemoteDisconnected('Remote end closed connection without response')
-hsi/eastmoney retry3: RemoteDisconnected('Remote end closed connection without response')
 spx/eastmoney retry1: RemoteDisconnected('Remote end closed connection without response')
 spx/eastmoney retry2: RemoteDisconnected('Remote end closed connection without response')
 spx/eastmoney retry3: RemoteDisconnected('Remote end closed connection without response')
