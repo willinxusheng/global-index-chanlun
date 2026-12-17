@@ -5,7 +5,7 @@
    "emitted": 1212,
    "hit_rate": 0.7847,
    "pivot_hit_rate": 0.5017,
-   "mean_width_pct": 5.4
+   "mean_width_pct": 5.39
   },
   "l1_only": {
    "steps": 1212,
@@ -14,7 +14,7 @@
    "pivot_hit_rate": 0.6081,
    "mean_width_pct": 7.19
   },
-  "shrink_ratio": 0.249,
+  "shrink_ratio": 0.2503,
   "method": "chan-nested W⊃D⊃M v2"
  },
  "hsi": {
@@ -37,35 +37,35 @@
  },
  "spx": {
   "nested": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.7171,
-   "pivot_hit_rate": 0.4151,
-   "mean_width_pct": 5.73
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.7174,
+   "pivot_hit_rate": 0.4172,
+   "mean_width_pct": 5.74
   },
   "l1_only": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.7857,
-   "pivot_hit_rate": 0.5124,
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.7858,
+   "pivot_hit_rate": 0.5143,
    "mean_width_pct": 7.29
   },
-  "shrink_ratio": 0.214,
+  "shrink_ratio": 0.2126,
   "method": "chan-nested W⊃D⊃M v2"
  },
  "ndx": {
   "nested": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.7546,
-   "pivot_hit_rate": 0.4637,
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.754,
+   "pivot_hit_rate": 0.4618,
    "mean_width_pct": 7.98
   },
   "l1_only": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.8351,
-   "pivot_hit_rate": 0.5904,
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.8344,
+   "pivot_hit_rate": 0.5884,
    "mean_width_pct": 10.0
   },
   "shrink_ratio": 0.202,
