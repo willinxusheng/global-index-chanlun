@@ -58,14 +58,14 @@
    "steps": 1256,
    "emitted": 1256,
    "hit_rate": 0.754,
-   "pivot_hit_rate": 0.4618,
+   "pivot_hit_rate": 0.461,
    "mean_width_pct": 7.98
   },
   "l1_only": {
    "steps": 1256,
    "emitted": 1256,
    "hit_rate": 0.8344,
-   "pivot_hit_rate": 0.5884,
+   "pivot_hit_rate": 0.5876,
    "mean_width_pct": 10.0
   },
   "shrink_ratio": 0.202,
