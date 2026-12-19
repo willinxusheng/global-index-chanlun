@@ -335,7 +335,7 @@
     <button class="chip on" data-layer="path">路径包络</button>
     <button class="chip on" data-layer="nested">区间套</button>
     <span class="help">总览条：拖窗口移动 · 拖边缘改宽度 · 点空白跳转</span>
-    <span class="help">缠论六类买卖点：<b style="color:#f0524d">▲</b>一买/二买/三买 <b style="color:#24b273">▽</b>一卖/二卖/三卖 · 一卖顶背驰实证未通过仅标注(虚线) · 最新信号带日期标签 · 非买卖建议</span>
+    <span class="help">缠论六类买卖点：<b style="color:#f0524d">▲</b>一买/二买/三买 <b style="color:#24b273">▽</b>一卖/二卖/三卖 · 每个信号旁直接写分级文字(自动避让) · 一卖实证未通过仅标注(虚线) · 非买卖建议</span>
   </div>
   <div class="meta-strip" id="meta"></div>
   <div id="chartwrap">
@@ -359,7 +359,7 @@
   <div class="legend" style="margin-top:6px;padding-top:8px;">
     <span><b style="color:#f0524d">▲</b> 买：<b>一买</b>（实心·底背驰有 walk-forward 证据）/ 二买 / 三买（空心·结构级）</span>
     <span><b style="color:#24b273">▽</b> 卖：<b>一卖</b>（虚线空心·顶背驰，实证未通过，仅标注）/ 二卖 / 三卖（空心·结构级）</span>
-    <span style="color:var(--muted-2)">中枢用已完成分型计算 · 最新信号带日期标签 · 历史统计非承诺</span>
+    <span style="color:var(--muted-2)">每个信号旁直接写分级文字(过密自动避让/抽稀) · 最新信号带日期标签 · 历史统计非承诺</span>
   </div>
   <div class="nested-guide"><b>区间套读法</b>：紫色外带 = <b>周线级</b>转折可能落下的「价格 × 时间窗」；窗内更窄的深紫小带 = <b>日线级</b>收窄（区间套）。<b>先看外带定大区间</b>，价格进入外带后，<b>用内带收窄确认转折临近</b>——嵌套越窄、标签收窄%越高，转折点越集中、该窗口置信越高。报价落在重叠区时，结合"底背离雷达"（动能是否衰竭）判断方向。</div>
 </div>
@@ -704,6 +704,7 @@ function render() {
   const xC = i => PLOT_L + (i - s + 0.5) * slot;
   // 预测区文字统一收集: 右对齐到绘图区右缘 + 全局垂直避让, 防止相互重叠或溢出到价格轴
   const zoneLabels = [];
+  const sigLabelBoxes = [];  // 买卖点分级文字框, 供右侧预测区文字统一避让(避免与信号文字叠字)
 
   let hi = -Infinity, lo = Infinity, vmax = 0;
   for (let i = s; i <= e; i++) { hi = Math.max(hi, bars[i][3]); lo = Math.min(lo, bars[i][4]); vmax = Math.max(vmax, bars[i][5]); }
@@ -877,7 +878,8 @@ function render() {
   // 缠论六类买卖点分级打点(CI divergence.py 产出, 全历史, 每日重算; 非买卖建议):
   //   ▲买(红): 一买(实心,底背驰有walk-forward证据,grade=ev_ok)/二买/三买(空心结构级)
   //   ▽卖(绿): 一卖(虚线空心,顶背驰实证未通过,grade=ev_fail)/二卖/三卖(空心结构级)
-  //   latest.last(距最新K线≤10根)画大标记 + 文字标签, 突出"当前最新信号"
+  //   每个信号旁直接写分级文字(带底框小标签), 统一水平/纵向避让, 不再只靠 hover title
+  //   latest.last(距最新K线≤10根)画大标记 + 带日期的大标签, 突出"当前最新信号"
   // 视窗过密(slot<2.5px)时只画 ev_ok 的一买, 避免未通过实证的一卖误导 + 满屏标记。
   const sigData = idx.signals;
   if (sigData && sigData.points && sigData.points.length) {
@@ -886,6 +888,8 @@ function render() {
     const dense = slot < 2.5;
     const latest = sigData.latest && sigData.latest.last;
     const latestKey = latest && latest.ago != null && latest.ago <= 10 ? latest.d : null;
+    const sigLabels = [];            // 待避让的分级文字标签
+    const placed = sigLabelBoxes;    // 已占用文字框 {x1,x2,y1,y2}, 与右侧避让器共享
     const mkTri = (cx, cy, r, up, fill, stroke, op) => {
       const p = up ? "M" + cx + " " + (cy - r) + " L" + (cx - r) + " " + (cy + r * 0.8) + " L" + (cx + r) + " " + (cy + r * 0.8) + " Z"
                    : "M" + cx + " " + (cy + r) + " L" + (cx - r) + " " + (cy - r * 0.8) + " L" + (cx + r) + " " + (cy - r * 0.8) + " Z";
@@ -901,15 +905,16 @@ function render() {
       const isLatest = pt.d === latestKey;
       const r = isLatest ? 7 : (isDiv ? 5 : 3.6);
       const lbl = pt.label || (isDiv ? "一买" : "结构");
+      let cy;
       if (pt.side === "B") {
-        const cy = yP(b[4]) + (isLatest ? 20 : (isDiv ? 14 : 11));
+        cy = yP(b[4]) + (isLatest ? 20 : (isDiv ? 14 : 11));
         const tri = mkTri(x, cy, r, true,
           isDiv ? "#f0524d" : "none", "#f0524d", isDiv ? 0.95 : 0.6);
         const tt = svgEl("title", {});
         tt.textContent = pt.d + " " + lbl + " · " + (pt.ev || "") + (isDiv ? " 力度" + Math.round((pt.st || 0) * 100) + "%" : "");
         tri.appendChild(tt); svg.appendChild(tri);
       } else {
-        const cy = yP(b[3]) - (isLatest ? 20 : 11);
+        cy = yP(b[3]) - (isLatest ? 20 : 11);
         const tri = mkTri(x, cy, r, false, "none", "#24b273", isFail ? 0.5 : 0.6);
         // 一卖(顶背驰)实证未通过: 虚线空心弱化, 不与可用信号同视觉权重
         if (isFail) tri.setAttribute("stroke-dasharray", "2 1.5");
@@ -918,18 +923,58 @@ function render() {
           (isDiv ? " 力度" + Math.round((pt.st || 0) * 100) + "%" : "");
         tri.appendChild(tt); svg.appendChild(tri);
       }
+      // 每个信号都写分级文字(不只最新信号): 统一收集, 之后做避让再画
+      const tipTxt = pt.d + " " + lbl + " · " + (pt.ev || "") +
+        (isDiv ? " 力度" + Math.round((pt.st || 0) * 100) + "%" : "");
+      if (!isLatest) {
+        sigLabels.push({
+          x: x, y: pt.side === "B" ? cy + r + 11 : cy - r - 6,
+          text: lbl, side: pt.side, fail: isFail, title: tipTxt,
+          pri: pt.grade === "ev_ok" ? 0 : (isFail ? 1 : 2)
+        });
+      }
       // 最新信号: 大标记旁加带底框的文字标签(日期+分级), 让用户一眼看到当下信号
       if (isLatest) {
         const ty = pt.side === "B" ? yP(b[4]) + 38 : yP(b[3]) - 30;
         const txt = lbl + " " + pt.d.slice(5) + (isFail ? " (仅标注)" : "");
         // 中文按全角宽度估算, 避免底框宽度不足压字
         const tw = Array.from(txt).reduce((a, ch) => a + (ch.charCodeAt(0) > 255 ? 10 : 6), 0) + 10;
-        svg.appendChild(svgEl("rect", { x: x - tw / 2, y: ty - 11, width: tw, height: 15,
-          fill: "#0b1119", stroke: pt.side === "B" ? "#f0524d" : "#24b273", "stroke-width": 0.8, rx: 3, opacity: 0.95 }));
+        const bigRect = svgEl("rect", { x: x - tw / 2, y: ty - 11, width: tw, height: 15,
+          fill: "#0b1119", stroke: pt.side === "B" ? "#f0524d" : "#24b273", "stroke-width": 0.8, rx: 3, opacity: 0.95 });
+        const tt2 = svgEl("title", {}); tt2.textContent = tipTxt; bigRect.appendChild(tt2);
+        svg.appendChild(bigRect);
         const t = svgEl("text", { x: x, y: ty, "text-anchor": "middle", "font-size": 10,
           "font-family": mono, fill: pt.side === "B" ? "#ff8b86" : "#5fd39b" });
         t.textContent = txt; svg.appendChild(t);
+        placed.push({ x1: x - tw / 2, x2: x + tw / 2, y1: ty - 11, y2: ty + 4 });
       }
+    });
+
+    // 分级文字统一避让: 重要标签(ev_ok 一买)优先占位, 冲突时纵向错行, 仍冲突则弃, 绝不叠字
+    sigLabels.sort((a, b) => a.pri - b.pri || a.x - b.x);
+    sigLabels.forEach(it => {
+      const w = 26, dyList = it.side === "B" ? [0, 15, 30] : [0, -15, -30];
+      let ty = it.y, ok = false;
+      for (const dy of dyList) {
+        ty = it.y + dy;
+        const box = { x1: it.x - w / 2, x2: it.x + w / 2, y1: ty - 10, y2: ty + 3 };
+        if (box.y1 < PRICE_TOP + 4 || box.y2 > PRICE_BOT - 2) continue;
+        if (placed.some(q => !(box.x2 < q.x1 || box.x1 > q.x2 || box.y2 < q.y1 || box.y1 > q.y2))) continue;
+        placed.push(box); ok = true; break;
+      }
+      if (!ok) return;
+      const stroke = it.side === "B" ? "#f0524d" : "#24b273";
+      const rect = svgEl("rect", { x: it.x - w / 2, y: ty - 10, width: w, height: 13,
+        fill: "#0b1119", stroke: stroke, "stroke-width": 0.7, rx: 2,
+        opacity: it.fail ? 0.8 : 0.94 });
+      // 一卖(实证未通过)文字框同样虚线弱化, 与三角一致
+      if (it.fail) rect.setAttribute("stroke-dasharray", "2 1.5");
+      const tt = svgEl("title", {}); tt.textContent = it.title;
+      rect.appendChild(tt); svg.appendChild(rect);   // title 挂底框, text 保持纯分级文字
+      const t = svgEl("text", { x: it.x, y: ty, "text-anchor": "middle", "font-size": 9,
+        "font-family": mono, fill: it.side === "B" ? "#ff8b86" : "#5fd39b",
+        opacity: it.fail ? 0.8 : 1 });
+      t.textContent = it.text; svg.appendChild(t);
     });
   }
 
@@ -955,9 +1000,24 @@ function render() {
   // ---- 预测区文字统一渲染: 右对齐不越界 + 全局贪心避让(最小间距16px) ----
   zoneLabels.sort((a, b) => a.y - b.y);
   let zLastY = -Infinity;
+  // 统一占位避让: 右对齐文字宽度按全角估算, 与"买卖点分级文字框 + 已放置预测区文字"做矩形相交检测
+  const zPlaced = [];
+  const clash = (a, b) => !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
   zoneLabels.forEach(it => {
-    const ty = Math.min(PRICE_BOT - 2, Math.max(it.y, zLastY + 19, PRICE_TOP + 11));
-    zLastY = ty;
+    const tw = Array.from(it.text).reduce((a, ch) => a + (ch.charCodeAt(0) > 255 ? it.size : it.size * 0.6), 0);
+    const base = Math.min(PRICE_BOT - 2, Math.max(it.y, zLastY + 19, PRICE_TOP + 11));
+    // 候选位: 从 base 每 19px 向下; 到底后回绕从价格区顶部继续, 避免多条文字被 clamp 堆到同一行
+    const cands = [];
+    for (let y = base; y <= PRICE_BOT - 2; y += 19) cands.push(y);
+    for (let y = PRICE_TOP + 11; y < base; y += 19) cands.push(y);
+    let ty = base, box = null;
+    for (const cand of cands) {
+      const b = { x1: PLOT_R - 4 - tw, x2: PLOT_R - 4, y1: cand - it.size, y2: cand + 3 };
+      if (sigLabelBoxes.some(q => clash(q, b)) || zPlaced.some(q => clash(q, b))) continue;
+      ty = cand; box = b; break;
+    }
+    if (!box) box = { x1: PLOT_R - 4 - tw, x2: PLOT_R - 4, y1: ty - it.size, y2: ty + 3 };
+    zPlaced.push(box); zLastY = Math.max(zLastY, ty);
     const t = svgEl("text", { x: PLOT_R - 4, y: ty, fill: it.fill, "font-size": it.size, "font-family": mono, "text-anchor": "end" });
     t.textContent = it.text; svg.appendChild(t);
   });
