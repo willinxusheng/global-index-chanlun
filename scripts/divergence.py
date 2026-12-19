@@ -36,7 +36,7 @@ import sys
 import traceback
 
 sys.path.insert(0, "scripts")
-from predict import fractal_pivots          # noqa: E402
+from predict import fractal_pivots, zhongshu  # noqa: E402
 from nested import resample_weekly          # noqa: E402
 
 EMA_FAST, EMA_SLOW, EMA_SIGNAL = 12, 26, 9
@@ -102,14 +102,24 @@ def bottom_divergence(bars, k=PIV_K, gap=PIV_GAP):
     return out
 
 
+LEVELS = {
+    "1B": ("一买", "底背驰(MACD面积), 有walk-forward回测证据"),
+    "2B": ("二买", "一买后首个HL(回踩不破前低), 结构标注"),
+    "3B": ("三买", "向上离开中枢后回踩不破ZG, 结构标注"),
+    "2S": ("二卖", "上涨趋势首个LH(高点降低), 结构标注"),
+    "3S": ("三卖", "向下跌破中枢后反抽不回ZD, 结构标注"),
+}
+
+
 def trade_signals(bars, k=PIV_K, gap=PIV_GAP):
-    """缠论笔级买卖信号标注(全历史, 供前端在K线上打点; 非买卖建议)。
-    规则(守实证纪律: 顶背离禁用, 不做任何顶部信号):
-      B·背离: 低点 pivot 创新低, 但本段下跌 MACD 绿柱面积 < 前段
-              (与 bottom_divergence 同判据, MIN_STRENGTH=0)
-      B·结构: 下跌趋势(前低为LL)中首个 HL(低点高于前低) → 结构转强
-      S·结构: 上涨趋势(前高为HH)中首个 LH(高点低于前高) → 结构转弱
-    返回 [{d, side, kind, p, st?}] 按时间升序。"""
+    """缠论标准买卖点分级标注(全历史, 供前端在K线上打点; 非买卖建议)。
+    分级(一买/二买/三买/二卖/三卖), 守实证纪律: 顶背驰(一卖)实证跑输禁用, 不产出。
+      1B 一买: 低点创新低但后段 MACD 绿柱面积 < 前段(与 bottom_divergence 同判据) → div级
+      2B 二买: 下跌趋势中首个 HL(低点抬高)
+      3B 三买: 向上离开中枢后, 回踩低点不破中枢上沿 ZG
+      2S 二卖: 上涨趋势中首个 LH(高点降低)
+      3S 三卖: 向下跌破中枢后, 反抽高点不回中枢下沿 ZD
+    返回 [{d, side, kind, lvl, label, ev, p, st?}] 按时间升序。"""
     hist = macd_hist(bars)
     if hist is None:
         return []
@@ -117,28 +127,46 @@ def trade_signals(bars, k=PIV_K, gap=PIV_GAP):
     if len(piv) < 3:
         return []
     out = []
-    last_l = None   # (idx, price, area, prev_was_ll)
-    last_l2 = None  # 前前低点价格
-    last_h = None   # (idx, price, prev_was_hh)
+
+    def emit(pi, price, lvl, kind, st=None):
+        label, ev = LEVELS[lvl]
+        d = {"d": bars[pi][0], "side": lvl[1], "kind": kind,
+             "lvl": lvl, "label": label, "ev": ev, "p": round(price, 4)}
+        if st is not None:
+            d["st"] = round(st, 4)
+        out.append(d)
+
+    last_l = None   # (idx, price, was_ll)
+    last_l2 = None
+    last_h = None   # (idx, price, was_hh)
     last_h2 = None
     highs = [p[0] for p in piv if p[1] == "H"]
+    lows = [p[0] for p in piv if p[1] == "L"]
+    piv_so_far = []
     for pi, t in piv:
+        piv_so_far.append([pi, t])
+        zs = zhongshu(piv_so_far, bars) if len(piv_so_far) >= 4 else None
         if t == "L":
             price = bars[pi][4]
             if last_l is not None:
                 h0 = max([h for h in highs if h < last_l[0]], default=None)
                 mid = [h for h in highs if last_l[0] < h < pi]
                 h2 = max(mid) if mid else None
+                marked = False
                 if h0 is not None and h2 is not None:
                     area1 = -sum(hist[j] for j in range(h0, last_l[0] + 1) if hist[j] < 0)
                     area2 = -sum(hist[j] for j in range(h2, pi + 1) if hist[j] < 0)
                     if area1 > 0 and price < last_l[1] and area2 < area1 * (1 - MIN_STRENGTH):
-                        st = min(1.0, (area1 - area2) / area1)
-                        out.append({"d": bars[pi][0], "side": "B", "kind": "div",
-                                    "p": round(price, 4), "st": round(st, 4)})
+                        emit(pi, price, "1B", "div", min(1.0, (area1 - area2) / area1))
+                        marked = True
                     elif price > last_l[1] and last_l[2] == "ll":
-                        out.append({"d": bars[pi][0], "side": "B", "kind": "struct",
-                                    "p": round(price, 4)})
+                        emit(pi, price, "2B", "struct"); marked = True
+                # 三买: 中枢上沿之上的回踩(此前曾有高点向上离开中枢)
+                if not marked and zs:
+                    zd, zg = zs
+                    recent_h = [h for h in highs if h < pi][-20:]
+                    if price >= zg and any(bars[h][3] > zg for h in recent_h):
+                        emit(pi, price, "3B", "struct"); marked = True
                 was_ll = "ll" if (last_l2 is not None and last_l[1] < last_l2) else "hl"
                 last_l2 = last_l[1]
                 last_l = (pi, price, was_ll)
@@ -147,9 +175,15 @@ def trade_signals(bars, k=PIV_K, gap=PIV_GAP):
         else:
             price = bars[pi][3]
             if last_h is not None:
+                marked = False
                 if price < last_h[1] and last_h[2] == "hh":
-                    out.append({"d": bars[pi][0], "side": "S", "kind": "struct",
-                                "p": round(price, 4)})
+                    emit(pi, price, "2S", "struct"); marked = True
+                # 三卖: 中枢下沿之下的反抽(此前曾有低点向下跌破中枢)
+                if not marked and zs:
+                    zd, zg = zs
+                    recent_l = [q for q in lows if q < pi][-20:]
+                    if price <= zd and any(bars[q][4] < zd for q in recent_l):
+                        emit(pi, price, "3S", "struct"); marked = True
                 was_hh = "hh" if (last_h2 is not None and last_h[1] > last_h2) else "lh"
                 last_h2 = last_h[1]
                 last_h = (pi, price, was_hh)
@@ -158,7 +192,23 @@ def trade_signals(bars, k=PIV_K, gap=PIV_GAP):
     return out
 
 
-SIG_METHOD = "chanlun pen-level signals v1 (B: macd-area bottom-div | struct first-HL; S: struct first-LH; top-div disabled by evidence)"
+def signal_latest(bars, pts, recent_n=10):
+    """针对最新K线的买卖点状态(每日CI重算, 供前端突出当日/近期信号)。"""
+    n = len(bars)
+    date2i = {b[0]: i for i, b in enumerate(bars)}
+    idxpts = [(date2i[p["d"]], p) for p in pts if p["d"] in date2i]
+    recent = [dict(p, ago=n - 1 - i) for i, p in idxpts if 0 <= n - 1 - i < recent_n]
+    last = max(idxpts, key=lambda x: x[0]) if idxpts else None
+    return {
+        "as_of": bars[-1][0],
+        "recent": recent,
+        "last": dict(last[1], ago=n - 1 - last[0]) if last else None,
+        "bars_since_last": (n - 1 - last[0]) if last else None,
+        "on_last_bar": any(i == n - 1 for i, _ in idxpts),
+    }
+
+
+SIG_METHOD = "chanlun buy/sell points v2 (1B一买底背驰有回测证据|2B二买首HL|3B三买回踩ZG|2S二卖首LH|3S三卖反抽ZD; 1S一卖顶背驰实证禁用)"
 
 
 def combo_signal(daily, weekly):
@@ -265,7 +315,8 @@ def main():
                              "signal": signal, "as_of": bars[-1][0], "method": METHOD}
         # 笔级买卖信号标注(全历史, 前端K线打点用; 非买卖建议)
         sig_pts = trade_signals(bars)
-        idx["signals"] = {"method": SIG_METHOD, "as_of": bars[-1][0], "points": sig_pts}
+        idx["signals"] = {"method": SIG_METHOD, "as_of": bars[-1][0],
+                          "points": sig_pts, "latest": signal_latest(bars, sig_pts)}
 
         ev10 = backtest(bars, FWD)
         ev20 = backtest(bars, FWD_LONG)

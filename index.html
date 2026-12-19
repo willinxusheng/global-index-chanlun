@@ -317,7 +317,7 @@
 <div class="sec-title">全球概览 <span class="hint">点击卡片切换市场 · 红涨绿跌 · 迷你走势为近 60 交易日收盘 · 卡片箭头为 10 交易日结构方向</span></div>
 <div id="overview"></div>
 
-<div class="sec-title">走势详情 <span class="hint">拖拽平移 · 滚轮缩放 · 触摸板横滑平移 · 总览条拖动/边缘缩放 · 双击复位 · 手机双指捏合</span></div>
+<div class="sec-title">走势详情 <span class="hint">拖拽平移 · 主图滚轮缩放 · 总览条滚轮平移 · 触摸板横滑平移 · 总览条拖动/边缘缩放 · Shift+滚轮页面滚动 · 双击复位 · 手机双指捏合</span></div>
 <div class="panel">
   <div class="toolbar">
     <span class="tlabel">区间</span>
@@ -335,7 +335,7 @@
     <button class="chip on" data-layer="path">路径包络</button>
     <button class="chip on" data-layer="nested">区间套</button>
     <span class="help">总览条：拖窗口移动 · 拖边缘改宽度 · 点空白跳转</span>
-    <span class="help">信号：<b style="color:#f0524d">▲</b>买·底背离(实心,有回测证据) <b style="color:#f0524d">△</b>结构转强 <b style="color:#24b273">▽</b>结构转弱 · 非买卖建议</span>
+    <span class="help">缠论买卖点：<b style="color:#f0524d">▲</b>一买(实心,底背驰有回测证据)/二买/三买 <b style="color:#24b273">▽</b>二卖/三卖 · 最新信号带日期标签 · 一卖(顶背驰)实证禁用 · 非买卖建议</span>
   </div>
   <div class="meta-strip" id="meta"></div>
   <div id="chartwrap">
@@ -473,6 +473,18 @@ function nextDayView(idx, cov) {
   };
 }
 
+function latestSignalLine(idx) {
+  // 每日 CI 重算: 突出"最新 K 线附近"的缠论买卖点(近10根内), 无信号如实说明
+  const lt = idx.signals && idx.signals.latest;
+  if (!lt || !lt.last || lt.last.ago == null || lt.last.ago > 10)
+    return '<span style="color:var(--muted-2)">近10根K线无买卖点</span>';
+  const p = lt.last, c = p.side === "B" ? "var(--up)" : "var(--down)";
+  return '最新买卖点 <b style="color:' + c + '">' + (p.label || "") + '</b> ' + p.d.slice(5) +
+    ' <span style="color:var(--muted-2)">(' + p.ago + '根前)</span>' +
+    (p.st != null ? ' 力度' + Math.round(p.st * 100) + '%' : '') +
+    (lt.on_last_bar ? ' <b style="color:#e3b341">当日新信号</b>' : '');
+}
+
 function renderNextDay() {
   const box = el("nextday"); if (!box || !DATA) return;
   const ev = window.__eval;
@@ -495,6 +507,7 @@ function renderNextDay() {
       '<div class="sub">' + (nd.hit != null
         ? '次日同向 <b>' + (nd.hit * 100).toFixed(1) + '%</b>' + (nd.n ? ' <span style="color:var(--muted-2)">(n=' + nd.n + ')</span>' : '')
         : '<span style="color:var(--muted-2)">信号弱 |s|&lt;0.6 · 不套用命中率</span>') + '</div>' +
+      '<div class="sub">' + latestSignalLine(idx) + '</div>' +
       '</div>';
   });
   box.innerHTML = html;
@@ -855,15 +868,18 @@ function render() {
     }
   }
 
-  // 缠论笔级买卖信号打点(CI divergence.py 产出, 全历史; 非买卖建议):
-  //   ▲买(红): 实心=底背离(MACD面积背驰,有walk-forward证据), 空心=结构转强(首个HL)
-  //   ▼卖(绿): 空心=结构转弱(首个LH); 顶背离实证禁用, 无顶部信号
+  // 缠论标准买卖点分级打点(CI divergence.py 产出, 全历史, 每日重算; 非买卖建议):
+  //   ▲买(红): 一买(实心,底背驰有walk-forward证据)/二买/三买(空心结构级)
+  //   ▼卖(绿): 二卖/三卖(空心结构级); 一卖(顶背驰)实证跑输禁用, 不产出
+  //   latest.last(距最新K线≤10根)画大标记 + 文字标签, 突出"当前最新信号"
   // 视窗过密(slot<2.5px)时只画背离级, 避免满屏标记。
   const sigData = idx.signals;
   if (sigData && sigData.points && sigData.points.length) {
     const date2i = {};
     bars.forEach((b, bi) => { date2i[b[0]] = bi; });
     const dense = slot < 2.5;
+    const latest = sigData.latest && sigData.latest.last;
+    const latestKey = latest && latest.ago != null && latest.ago <= 10 ? latest.d : null;
     const mkTri = (cx, cy, r, up, fill, stroke, op) => {
       const p = up ? "M" + cx + " " + (cy - r) + " L" + (cx - r) + " " + (cy + r * 0.8) + " L" + (cx + r) + " " + (cy + r * 0.8) + " Z"
                    : "M" + cx + " " + (cy + r) + " L" + (cx - r) + " " + (cy - r * 0.8) + " L" + (cx + r) + " " + (cy - r * 0.8) + " Z";
@@ -875,20 +891,33 @@ function render() {
       if (dense && pt.kind !== "div") return;
       const b = bars[bi], x = xC(bi);
       const isDiv = pt.kind === "div";
-      const r = isDiv ? 5 : 3.6;
+      const isLatest = pt.d === latestKey;
+      const r = isLatest ? 7 : (isDiv ? 5 : 3.6);
+      const lbl = pt.label || (isDiv ? "一买" : "结构");
       if (pt.side === "B") {
-        const cy = yP(b[4]) + (isDiv ? 14 : 11);
+        const cy = yP(b[4]) + (isLatest ? 20 : (isDiv ? 14 : 11));
         const tri = mkTri(x, cy, r, true,
           isDiv ? "#f0524d" : "none", "#f0524d", isDiv ? 0.95 : 0.6);
         const tt = svgEl("title", {});
-        tt.textContent = pt.d + " 买·" + (isDiv ? "底背离 力度" + Math.round((pt.st || 0) * 100) + "%" : "结构转强(HL)");
+        tt.textContent = pt.d + " " + lbl + " · " + (pt.ev || "") + (isDiv ? " 力度" + Math.round((pt.st || 0) * 100) + "%" : "");
         tri.appendChild(tt); svg.appendChild(tri);
       } else {
-        const cy = yP(b[3]) - 11;
+        const cy = yP(b[3]) - (isLatest ? 20 : 11);
         const tri = mkTri(x, cy, r, false, "none", "#24b273", 0.6);
         const tt = svgEl("title", {});
-        tt.textContent = pt.d + " 卖·结构转弱(LH)";
+        tt.textContent = pt.d + " " + lbl + " · " + (pt.ev || "");
         tri.appendChild(tt); svg.appendChild(tri);
+      }
+      // 最新信号: 大标记旁加带底框的文字标签(日期+分级), 让用户一眼看到当下信号
+      if (isLatest) {
+        const ty = pt.side === "B" ? yP(b[4]) + 38 : yP(b[3]) - 30;
+        const txt = lbl + " " + pt.d.slice(5);
+        const tw = txt.length * 7 + 8;
+        svg.appendChild(svgEl("rect", { x: x - tw / 2, y: ty - 11, width: tw, height: 15,
+          fill: "#0b1119", stroke: pt.side === "B" ? "#f0524d" : "#24b273", "stroke-width": 0.8, rx: 3, opacity: 0.95 }));
+        const t = svgEl("text", { x: x, y: ty, "text-anchor": "middle", "font-size": 10,
+          "font-family": mono, fill: pt.side === "B" ? "#ff8b86" : "#5fd39b" });
+        t.textContent = txt; svg.appendChild(t);
       }
     });
   }
@@ -1011,9 +1040,27 @@ function render() {
     wheelRaf = requestAnimationFrame(() => { wheelRaf = 0; render(); });
   };
   svg.addEventListener("wheel", ev => {
+    // Shift+滚轮 = 让页面正常滚动(不吞事件), 解决"鼠标滚动页面滚动条没效果"
+    if (ev.shiftKey) return;
     ev.preventDefault();
-    const [px] = xy(ev);
+    const [px, py] = xy(ev);
     const n = bars.length;
+    const len = VIEW[1] - VIEW[0] + 1;
+    const onOverview = py >= OV_TOP - 14 && py <= OV_BOT + 10;
+    // 总览条区域: 滚轮 = 平移窗口(滚动条语义)。普通鼠标只有 deltaY,
+    // 旧逻辑把它当缩放且 nl=Math.min(len,...) 把放大方向 clamp 掉 → 完全没反应。
+    if (onOverview) {
+      const dv = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
+      panAcc += dv;
+      const d = Math.trunc(panAcc / 40);
+      if (d !== 0) {
+        panAcc -= d * 40;
+        const step = Math.max(1, Math.round(len / 80));   // 视窗越大滚得越快
+        setView(VIEW[0] + d * step, VIEW[1] + d * step, n);
+        scheduleRender();
+      }
+      return;
+    }
     if (Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) {
       panAcc += ev.deltaX;
       const d = Math.trunc(panAcc / 40);
@@ -1024,9 +1071,9 @@ function render() {
       }
       return;
     }
+    // 主图: 双向缩放。旧 clamp Math.min(len, ...) 禁止视窗变长(向下滚无效), 改为 clamp 到 n
     const frac = Math.max(0, Math.min(1, (px - PLOT_L) / (PLOT_R - PLOT_L)));
-    const len = VIEW[1] - VIEW[0] + 1;
-    const nl = Math.max(MIN_VIEW, Math.min(len, Math.round(len * (ev.deltaY > 0 ? 1.25 : 0.8))));
+    const nl = Math.max(MIN_VIEW, Math.min(n, Math.round(len * (ev.deltaY > 0 ? 1.25 : 0.8))));
     const anchor = VIEW[0] + frac * len;
     setView(anchor - frac * nl, anchor + (1 - frac) * nl - 1, n);
     scheduleRender();
