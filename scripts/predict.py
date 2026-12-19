@@ -353,6 +353,7 @@ def evaluate_ab(bars, res_list=None):
     v1h = v1s = abh = abs_ = 0
     ph = ps = 0              # 路径包络带 holdout
     pterm_hit = 0            # 路径带同时框住终值的次数
+    nd1h = nd1s = 0          # 次日带(√1) holdout 收盘覆盖 —— 前端"次日视角"卡真实口径, 独立测算替代硬编码
     v2w, v0w, v1w, abw, pw = [], [], [], [], []
     dir_sweep = {h: [0, 0] for h in (1, 3, 5, 10)}      # |sc|>=0.6 样本: [hits, n]
     # |sc_eff|>=0.6 样本(含共振偏斜, 与前端展示方向同口径) —— 修复"回测口径纯 sc / 前端方向含 bias"不一致
@@ -396,6 +397,16 @@ def evaluate_ab(bars, res_list=None):
             v2s += 1
             v2w.append(hi2 / lo2 - 1)
             v2h += hit_terminal(lo2, hi2, bars, i)
+        # 次日带(√1): 前端 nextDayView 同口径 hw=k*σ*√1, 判次日(第1日)收盘落入。
+        # 与 10 日带 band_v1 的区别仅在于不乘 sqrt(HORIZON)。此处只取 holdout(i>=split)。
+        if i >= split and i + 1 < n:
+            hw1 = k_ewma * vol_px
+            lo1d = c - hw1 * (1 - 0.25 * sc_eff)
+            hi1d = c + hw1 * (1 + 0.25 * sc_eff)
+            if math.isfinite(lo1d) and math.isfinite(hi1d) and lo1d < hi1d and lo1d > 0:
+                nd1s += 1
+                if lo1d <= bars[i + 1][2] <= hi1d:
+                    nd1h += 1
         # 路径包络带(外层, 用 k_path)
         if k_path is not None and hi_p is not None and lo_p is not None:
             plo, phi = band_v1(st, c, vol_px, sc_eff, k_path)
@@ -425,6 +436,9 @@ def evaluate_ab(bars, res_list=None):
         "samples": v2s,
         "coverage": round(v2h / v2s, 4),
         "mean_width_pct": round(sum(v2w) / len(v2w) * 100, 2),
+        # 次日带(√1) holdout 真实覆盖/样本 —— 前端"次日视角"卡据此动态展示, 替代硬编码数字
+        "next_day_coverage": round(nd1h / nd1s, 4) if nd1s else None,
+        "next_day_samples": nd1s,
         "ablation_no_res_coverage": round(abh / abs_, 4) if abs_ else None,
         "ablation_no_res_width_pct": round(sum(abw) / len(abw) * 100, 2) if abw else None,
         "atr_k": k_atr, "atr_coverage": round(v1h / v1s, 4) if v1s else None,

@@ -89,6 +89,11 @@ jobs:
           git config user.name "gic-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f data/indices.json data/forecast_eval.json data/nested_eval.json data/resonance.json data/divergence_eval.json
+          # 僵尸诊断文件治理: 开头 Clean stale diagnostics 已 rm 掉 *_error.txt, 但删除若不进 commit
+          # 下次 checkout 又会复活(实测 12-16 的 fetch_error.txt 残留到 12-19)。git add -u 全量
+          # stage 所有"已跟踪文件的删除"(成功路径下即那些被 rm 的诊断文件); 不带路径, 避免某个
+          # 从未跟踪的诊断文件名导致整条命令失败。它不会 stage 未跟踪文件, 不影响正常数据提交。
+          git add -u
           git diff --cached --quiet || git commit -m "ci: refresh data"
           git push
 

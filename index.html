@@ -311,7 +311,7 @@
 <div class="sec-title wraptitle"><span class="ttl">下一交易日 · 次日视角</span> <span class="hint">方向 = 三信号集成分（缠论40% + 趋势30% + 动量30%，含共振偏斜） · 区间 = 当日波动带（同口径缩放） · 命中率 = 仅强信号 |集成分|≥0.6 的 walk-forward 次日同向，与方向同口径</span></div>
 <div id="nextday"></div>
 <div class="nd-note" id="nextday_note">
-  读法：<b>区间是你明天该接受的波动范围</b>，不是涨跌承诺——六市场次日带历史对称覆盖 <b>83.7%–84.7%</b>（每市场 n≈2200 个交易日）。命中率与展示方向同口径（含共振偏斜，仅 |集成分|≥0.6 的强信号样本统计），逐市场数值见各卡；弱信号不套用命中率，方向只作观察，不作为下单依据。
+  读法：<b>区间是你明天该接受的波动范围</b>，不是涨跌承诺——六市场次日带历史覆盖按 holdout 真实回测动态计算（下方加载后显示），随每日数据滚动更新。命中率与展示方向同口径（含共振偏斜，仅 |集成分|≥0.6 的强信号样本统计），逐市场数值见各卡；弱信号不套用命中率，方向只作观察，不作为下单依据。
 </div>
 
 <div class="sec-title">全球概览 <span class="hint">点击卡片切换市场 · 红涨绿跌 · 迷你走势为近 60 交易日收盘 · 卡片箭头为 10 交易日结构方向</span></div>
@@ -465,7 +465,10 @@ function nextDayView(idx, cov) {
     hi: close + hw * (1 + 0.25 * sEff),
     hwPct: hw / close * 100,
     hit: strong && sw ? sw["1"] : null,
-    n: strong && cov ? (cov.dir_sweep_eff_n || cov.dir_sweep_n) : null
+    n: strong && cov ? (cov.dir_sweep_eff_n || cov.dir_sweep_n) : null,
+    // 次日带(√1) holdout 真实覆盖/样本 —— 由 predict.py 独立测算写入 eval, 供说明文字动态展示(替代硬编码)
+    ndCov: cov && cov.next_day_coverage != null ? cov.next_day_coverage : null,
+    ndN: cov && cov.next_day_samples != null ? cov.next_day_samples : null
   };
 }
 
@@ -500,8 +503,19 @@ function renderNextDay() {
   if (note && strong.length) {
     const hs = strong.map(x => x.hit);
     const nn = strong.reduce((s, x) => s + (x.n || 0), 0);
-    note.innerHTML = '读法：<b>区间是你明天该接受的波动范围</b>，不是涨跌承诺——六市场次日带历史对称覆盖 ' +
-      '<b>83.7%–84.7%</b>（每市场 n≈2200 个交易日）。' +
+    // 次日带覆盖/样本量从 eval 的真实 holdout 回测动态读取(不再硬编码过时数字);
+    // 若 eval 尚无该字段(旧数据), 明确标注"待测"而非编造数字。
+    const allNd = Object.keys(DATA.indices).map(k => nextDayView(DATA.indices[k], ev && ev[k])).filter(x => x && x.ndCov != null);
+    let covPhrase;
+    if (allNd.length === Object.keys(DATA.indices).length) {
+      const cs = allNd.map(x => x.ndCov);
+      const nmin = Math.min(...allNd.map(x => x.ndN || 0));
+      covPhrase = '六市场次日带(√1) holdout 收盘覆盖 <b>' + (Math.min(...cs) * 100).toFixed(1) + '%–' +
+        (Math.max(...cs) * 100).toFixed(1) + '%</b>（每市场 n≈' + nmin + '，随每日数据滚动更新）';
+    } else {
+      covPhrase = '六市场次日带历史覆盖正在按新口径回测（暂缺，不引用旧数字）';
+    }
+    note.innerHTML = '读法：<b>区间是你明天该接受的波动范围</b>，不是涨跌承诺——' + covPhrase + '。' +
       '当日 <b>' + strong.length + '/6</b> 个市场达到强信号（|集成分|≥0.6），其次日同向命中率 ' +
       '<b>' + (Math.min(...hs) * 100).toFixed(1) + '%–' + (Math.max(...hs) * 100).toFixed(1) + '%</b>（合计 n=' + nn + '）——' +
       '统计上高于抛硬币，但边际有限，方向只作观察；弱信号市场不套用该命中率（避免把小样本条件概率当普适结论）。' +
