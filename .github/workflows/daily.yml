@@ -84,11 +84,18 @@ jobs:
           git diff --cached --quiet || git commit -m "ci: diagnostics [skip ci]"
           git push
 
+      - name: Compress main payload (gzip)
+        # GitHub Pages 海外节点实测低至 8~13KB/s, 1.36MB 主数据要 100s+ 才拉完。
+        # gzip -74%(353KB) 让弱网/慢CDN 也能在超时内打开; 前端用 DecompressionStream 解压。
+        run: |
+          python -c "import gzip; d=open('data/indices.json','rb').read(); open('data/indices.json.gz','wb').write(gzip.compress(d,9))"
+          ls -l data/indices.json data/indices.json.gz
+
       - name: Commit data (CI exclusive write)
         run: |
           git config user.name "gic-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f data/indices.json data/forecast_eval.json data/nested_eval.json data/resonance.json data/divergence_eval.json
+          git add -f data/indices.json data/indices.json.gz data/forecast_eval.json data/nested_eval.json data/resonance.json data/divergence_eval.json
           # 僵尸诊断文件治理: 开头 Clean stale diagnostics 已 rm 掉 *_error.txt, 但删除若不进 commit
           # 下次 checkout 又会复活(实测 12-16 的 fetch_error.txt 残留到 12-19)。git add -u 全量
           # stage 所有"已跟踪文件的删除"(成功路径下即那些被 rm 的诊断文件); 不带路径, 避免某个
