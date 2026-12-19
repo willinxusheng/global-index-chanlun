@@ -941,20 +941,33 @@ function render() {
     return px > wx1 && px < wx2 ? "M" : "J";
   };
 
+  // wheel: 高频事件每次都全量重建 SVG 会掉帧 → rAF 合并 render;
+  // 横向滚动用累积器, 触摸板微滚动不再被 round 吃掉(手感迟滞的根源之一)
+  let wheelRaf = 0, panAcc = 0;
+  const scheduleRender = () => {
+    if (wheelRaf) return;
+    wheelRaf = requestAnimationFrame(() => { wheelRaf = 0; render(); });
+  };
   svg.addEventListener("wheel", ev => {
     ev.preventDefault();
     const [px] = xy(ev);
     const n = bars.length;
     if (Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) {
-      const d = Math.round(ev.deltaX / 53);
-      setView(VIEW[0] + d, VIEW[1] + d, n); render(); return;
+      panAcc += ev.deltaX;
+      const d = Math.trunc(panAcc / 40);
+      if (d !== 0) {
+        panAcc -= d * 40;
+        setView(VIEW[0] + d, VIEW[1] + d, n);
+        scheduleRender();
+      }
+      return;
     }
     const frac = Math.max(0, Math.min(1, (px - PLOT_L) / (PLOT_R - PLOT_L)));
     const len = VIEW[1] - VIEW[0] + 1;
     const nl = Math.max(MIN_VIEW, Math.min(len, Math.round(len * (ev.deltaY > 0 ? 1.25 : 0.8))));
     const anchor = VIEW[0] + frac * len;
     setView(anchor - frac * nl, anchor + (1 - frac) * nl - 1, n);
-    render();
+    scheduleRender();
   }, { passive: false });
 
   svg.addEventListener("pointerdown", ev => {
@@ -1032,33 +1045,33 @@ function render() {
         const nl = Math.max(MIN_VIEW, Math.min(nn, Math.round(len0 * (pinch0.dist / dist))));
         const anchor = pinch0.view0[0] + pinch0.midFrac * len0;
         setView(anchor - pinch0.midFrac * nl, anchor + (1 - pinch0.midFrac) * nl - 1, nn);
-        render(); return; // 捏合频率低且要改缩放比, 保留 render
+        scheduleRender(); return; // 捏合也走 rAF 合并, 避免高频 move 连续重建
       }
       if (!PAN) return;
       const nn = PAN.n;
       const ovS = (PLOT_R - PLOT_L) / nn;
       const dxPx = qx - PAN.x0;
-      const dOv = Math.round(dxPx / ovS);
+      const dOv = dxPx / ovS;                      // 浮点位移: 连续滑动, 不再按整 bar 跳
       const Wpv = PLOT_R - PLOT_L;
       const hz = PAN.horizon || 0;
       const len0 = PAN.view0[1] - PAN.view0[0] + 1;
       const slot0 = Wpv / (len0 + hz);
       let ns = PAN.view0[0], ne = PAN.view0[1];
       if (PAN.mode === "P") {
-        const db = Math.round(dxPx / slot0);       // 主图拖拽: 按主图 bar 宽取整
+        const db = dxPx / slot0;                   // 主图拖拽: 浮点, 像素级跟手
         ns -= db; ne -= db;
       } else if (PAN.mode === "M") {
-        ns += dOv; ne += dOv;                      // 总览条窗口平移
+        ns += dOv; ne += dOv;                      // 总览条窗口平移(浮点)
       } else if (PAN.mode === "L") {
-        ns = Math.min(ne - MIN_VIEW + 1, ns + dOv); // 左边缘缩放
+        ns = Math.min(ne - MIN_VIEW + 1, ns + dOv); // 左边缘缩放(浮点)
       } else if (PAN.mode === "R") {
-        ne = Math.max(ns + MIN_VIEW - 1, ne + dOv); // 右边缘缩放
+        ne = Math.max(ns + MIN_VIEW - 1, ne + dOv); // 右边缘缩放(浮点)
       } else return;
-      // 预览边界: 整窗平移回合法区间, 松手时 setView 再做精确 clamp
+      // 预览边界: 整窗平移回合法区间, 松手时 setView 吸附整 bar + 精确 clamp
       if (ns < 0) { ne -= ns; ns = 0; }
       if (ne > nn - 1) { ns -= ne - (nn - 1); ne = nn - 1; }
       if (ns < 0) ns = 0;
-      // 仿射: 让"按原视窗画的内容"逐 bar 对齐到新视窗 (平移 a=1, 缩放 a≠1)
+      // 仿射: 让"按原视窗画的内容"逐 px 对齐到新视窗 (平移 a=1, 缩放 a≠1)
       const slot1 = Wpv / (ne - ns + 1 + hz);
       const a = slot1 / slot0;
       const b = PLOT_L * (1 - a) - (ns - PAN.view0[0]) * slot1;
