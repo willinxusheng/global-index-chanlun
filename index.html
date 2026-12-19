@@ -1434,11 +1434,13 @@ function fetchJSON(url, timeoutMs) {
 function loadAll() {
   const loading = el("loading"), msg = el("loadmsg");
   loading.classList.remove("failed");
-  msg.innerHTML = "正在加载 <b>6 大指数</b> 全历史数据…（约 1.3MB，请稍候）";
-  return fetchJSON("data/indices.json", 25000)
+  // GitHub Pages 海外节点实测可低至 13KB/s, 1.36MB 主数据需 ~105s;
+  // 旧 25s 超时会让弱网/CDN慢时看板直接打不开(12-19 线上实测复现)。
+  msg.innerHTML = "正在加载 <b>6 大指数</b> 全历史数据…（约 1.3MB，海外节点较慢时请耐心等候）";
+  return fetchJSON("data/indices.json", 120000)
     .catch(e => {
       msg.innerHTML = "首次加载失败（" + e.message + "），正在自动重试…";
-      return fetchJSON("data/indices.json?retry=1", 25000);   // 绕缓存重试一次
+      return fetchJSON("data/indices.json?retry=1", 120000);   // 绕缓存重试一次
     })
     .then(d => {
       DATA = d;
@@ -1466,10 +1468,10 @@ function loadAll() {
       window.__fresh = { maxLast: maxLast, minLast: minLast, stale: stale.map(([k]) => k) };
       // 辅助数据失败不阻塞主图: 各自降级
       return Promise.all([
-        fetchJSON("data/forecast_eval.json", 12000).catch(() => null).then(ev => { window.__eval = ev; return ev; }),
-        fetchJSON("data/resonance.json", 12000).catch(() => null).then(re => { if (re) renderResonance(re); return re; }),
-        fetchJSON("data/divergence_eval.json", 12000).catch(() => null),
-        fetchJSON("data/nested_eval.json", 12000).catch(() => null)
+        fetchJSON("data/forecast_eval.json", 30000).catch(() => null).then(ev => { window.__eval = ev; return ev; }),
+        fetchJSON("data/resonance.json", 30000).catch(() => null).then(re => { if (re) renderResonance(re); return re; }),
+        fetchJSON("data/divergence_eval.json", 30000).catch(() => null),
+        fetchJSON("data/nested_eval.json", 30000).catch(() => null)
       ]);
     })
     .then(([ev, re, dvEval, nsEval]) => {
