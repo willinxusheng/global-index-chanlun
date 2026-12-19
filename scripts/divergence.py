@@ -102,6 +102,65 @@ def bottom_divergence(bars, k=PIV_K, gap=PIV_GAP):
     return out
 
 
+def trade_signals(bars, k=PIV_K, gap=PIV_GAP):
+    """缠论笔级买卖信号标注(全历史, 供前端在K线上打点; 非买卖建议)。
+    规则(守实证纪律: 顶背离禁用, 不做任何顶部信号):
+      B·背离: 低点 pivot 创新低, 但本段下跌 MACD 绿柱面积 < 前段
+              (与 bottom_divergence 同判据, MIN_STRENGTH=0)
+      B·结构: 下跌趋势(前低为LL)中首个 HL(低点高于前低) → 结构转强
+      S·结构: 上涨趋势(前高为HH)中首个 LH(高点低于前高) → 结构转弱
+    返回 [{d, side, kind, p, st?}] 按时间升序。"""
+    hist = macd_hist(bars)
+    if hist is None:
+        return []
+    piv = fractal_pivots(bars, k=k, min_gap=gap)
+    if len(piv) < 3:
+        return []
+    out = []
+    last_l = None   # (idx, price, area, prev_was_ll)
+    last_l2 = None  # 前前低点价格
+    last_h = None   # (idx, price, prev_was_hh)
+    last_h2 = None
+    highs = [p[0] for p in piv if p[1] == "H"]
+    for pi, t in piv:
+        if t == "L":
+            price = bars[pi][4]
+            if last_l is not None:
+                h0 = max([h for h in highs if h < last_l[0]], default=None)
+                mid = [h for h in highs if last_l[0] < h < pi]
+                h2 = max(mid) if mid else None
+                if h0 is not None and h2 is not None:
+                    area1 = -sum(hist[j] for j in range(h0, last_l[0] + 1) if hist[j] < 0)
+                    area2 = -sum(hist[j] for j in range(h2, pi + 1) if hist[j] < 0)
+                    if area1 > 0 and price < last_l[1] and area2 < area1 * (1 - MIN_STRENGTH):
+                        st = min(1.0, (area1 - area2) / area1)
+                        out.append({"d": bars[pi][0], "side": "B", "kind": "div",
+                                    "p": round(price, 4), "st": round(st, 4)})
+                    elif price > last_l[1] and last_l[2] == "ll":
+                        out.append({"d": bars[pi][0], "side": "B", "kind": "struct",
+                                    "p": round(price, 4)})
+                was_ll = "ll" if (last_l2 is not None and last_l[1] < last_l2) else "hl"
+                last_l2 = last_l[1]
+                last_l = (pi, price, was_ll)
+            else:
+                last_l = (pi, price, None)
+        else:
+            price = bars[pi][3]
+            if last_h is not None:
+                if price < last_h[1] and last_h[2] == "hh":
+                    out.append({"d": bars[pi][0], "side": "S", "kind": "struct",
+                                "p": round(price, 4)})
+                was_hh = "hh" if (last_h2 is not None and last_h[1] > last_h2) else "lh"
+                last_h2 = last_h[1]
+                last_h = (pi, price, was_hh)
+            else:
+                last_h = (pi, price, None)
+    return out
+
+
+SIG_METHOD = "chanlun pen-level signals v1 (B: macd-area bottom-div | struct first-HL; S: struct first-LH; top-div disabled by evidence)"
+
+
 def combo_signal(daily, weekly):
     db = daily and daily.get("type") == "bottom"
     wb = weekly and weekly.get("type") == "bottom"
@@ -204,6 +263,9 @@ def main():
         combo, signal = combo_signal(d, w)
         idx["divergence"] = {"daily": d, "weekly": w, "combo": combo,
                              "signal": signal, "as_of": bars[-1][0], "method": METHOD}
+        # 笔级买卖信号标注(全历史, 前端K线打点用; 非买卖建议)
+        sig_pts = trade_signals(bars)
+        idx["signals"] = {"method": SIG_METHOD, "as_of": bars[-1][0], "points": sig_pts}
 
         ev10 = backtest(bars, FWD)
         ev20 = backtest(bars, FWD_LONG)

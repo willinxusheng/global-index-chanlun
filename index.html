@@ -335,6 +335,7 @@
     <button class="chip on" data-layer="path">路径包络</button>
     <button class="chip on" data-layer="nested">区间套</button>
     <span class="help">总览条：拖窗口移动 · 拖边缘改宽度 · 点空白跳转</span>
+    <span class="help">信号：<b style="color:#f0524d">▲</b>买·底背离(实心,有回测证据) <b style="color:#f0524d">△</b>结构转强 <b style="color:#24b273">▽</b>结构转弱 · 非买卖建议</span>
   </div>
   <div class="meta-strip" id="meta"></div>
   <div id="chartwrap">
@@ -756,14 +757,37 @@ function render() {
       fill: bars[i][2] >= bars[i][1] ? "#f0524d4d" : "#24b2734d"
     }));
 
-  const useCandle = TYPE === "candle" && (e - s + 1) <= 380;
+  // 任何缩放级别都画独立蜡烛(参考 a-share-chanlun ECharts candlestick 行为):
+  // slot<2.5px 时按像素列桶聚合 OHLC + crispEdges, 缩小后仍是一列列独立细蜡烛,
+  // 不再退化成连续折线(旧逻辑 >380 根换 polyline, 视觉糊成一条线)。
+  const useCandle = TYPE === "candle";
   if (useCandle) {
+    const crisp = slot < 2.5;
     const bw = Math.max(slot * 0.6, 1);
-    for (let i = s; i <= e; i++) {
-      const b = bars[i], upc = b[2] >= b[1], c = upc ? "#f0524d" : "#24b273";
-      const x = xC(i), yO = yP(b[1]), yC2 = yP(b[2]);
-      svg.appendChild(svgEl("line", { x1: x, x2: x, y1: yP(b[3]), y2: yP(b[4]), stroke: c, "stroke-width": 1 }));
-      svg.appendChild(svgEl("rect", { x: x - bw / 2, width: bw, y: Math.min(yO, yC2), height: Math.max(Math.abs(yC2 - yO), 1), fill: upc ? "#0b1119" : c, stroke: c, "stroke-width": 1 }));
+    if (!crisp) {
+      for (let i = s; i <= e; i++) {
+        const b = bars[i], upc = b[2] >= b[1], c = upc ? "#f0524d" : "#24b273";
+        const x = xC(i), yO = yP(b[1]), yC2 = yP(b[2]);
+        svg.appendChild(svgEl("line", { x1: x, x2: x, y1: yP(b[3]), y2: yP(b[4]), stroke: c, "stroke-width": 1 }));
+        svg.appendChild(svgEl("rect", { x: x - bw / 2, width: bw, y: Math.min(yO, yC2), height: Math.max(Math.abs(yC2 - yO), 1), fill: upc ? "#0b1119" : c, stroke: c, "stroke-width": 1 }));
+      }
+    } else {
+      // 像素列桶聚合: 同一目标像素列的多根 bar 合成一根"压缩蜡烛"(O=首open,C=末close,H/L=极值)
+      const buckets = new Map();
+      for (let i = s; i <= e; i++) {
+        const col = Math.round(xC(i));
+        let bk = buckets.get(col);
+        const b = bars[i];
+        if (!bk) buckets.set(col, { o: b[1], c: b[2], h: b[3], l: b[4] });
+        else { bk.c = b[2]; if (b[3] > bk.h) bk.h = b[3]; if (b[4] < bk.l) bk.l = b[4]; }
+      }
+      const colW = Math.max(bw, 1);
+      for (const [col, bk] of buckets) {
+        const upc = bk.c >= bk.o, c = upc ? "#f0524d" : "#24b273";
+        const yO = yP(bk.o), yC2 = yP(bk.c);
+        svg.appendChild(svgEl("line", { x1: col, x2: col, y1: yP(bk.h), y2: yP(bk.l), stroke: c, "stroke-width": 1, "shape-rendering": "crispEdges" }));
+        svg.appendChild(svgEl("rect", { x: col - colW / 2, width: colW, y: Math.min(yO, yC2), height: Math.max(Math.abs(yC2 - yO), 1), fill: upc ? "#0b1119" : c, stroke: c, "stroke-width": 1, "shape-rendering": "crispEdges" }));
+      }
     }
   } else {
     const pts = [];
@@ -829,6 +853,44 @@ function render() {
     } else if (nsCur.level === "D") {
       zoneLabels.push({ y: yP(nsCur.band[0]) + 12, text: "日线带 ±" + nsCur.window_days + "日", fill: "#d2a8ff", size: 10 });
     }
+  }
+
+  // 缠论笔级买卖信号打点(CI divergence.py 产出, 全历史; 非买卖建议):
+  //   ▲买(红): 实心=底背离(MACD面积背驰,有walk-forward证据), 空心=结构转强(首个HL)
+  //   ▼卖(绿): 空心=结构转弱(首个LH); 顶背离实证禁用, 无顶部信号
+  // 视窗过密(slot<2.5px)时只画背离级, 避免满屏标记。
+  const sigData = idx.signals;
+  if (sigData && sigData.points && sigData.points.length) {
+    const date2i = {};
+    bars.forEach((b, bi) => { date2i[b[0]] = bi; });
+    const dense = slot < 2.5;
+    const mkTri = (cx, cy, r, up, fill, stroke, op) => {
+      const p = up ? "M" + cx + " " + (cy - r) + " L" + (cx - r) + " " + (cy + r * 0.8) + " L" + (cx + r) + " " + (cy + r * 0.8) + " Z"
+                   : "M" + cx + " " + (cy + r) + " L" + (cx - r) + " " + (cy - r * 0.8) + " L" + (cx + r) + " " + (cy - r * 0.8) + " Z";
+      return svgEl("path", { d: p, fill: fill, stroke: stroke, "stroke-width": 1, opacity: op });
+    };
+    sigData.points.forEach(pt => {
+      const bi = date2i[pt.d];
+      if (bi == null || bi < s || bi > e) return;
+      if (dense && pt.kind !== "div") return;
+      const b = bars[bi], x = xC(bi);
+      const isDiv = pt.kind === "div";
+      const r = isDiv ? 5 : 3.6;
+      if (pt.side === "B") {
+        const cy = yP(b[4]) + (isDiv ? 14 : 11);
+        const tri = mkTri(x, cy, r, true,
+          isDiv ? "#f0524d" : "none", "#f0524d", isDiv ? 0.95 : 0.6);
+        const tt = svgEl("title", {});
+        tt.textContent = pt.d + " 买·" + (isDiv ? "底背离 力度" + Math.round((pt.st || 0) * 100) + "%" : "结构转强(HL)");
+        tri.appendChild(tt); svg.appendChild(tri);
+      } else {
+        const cy = yP(b[3]) - 11;
+        const tri = mkTri(x, cy, r, false, "none", "#24b273", 0.6);
+        const tt = svgEl("title", {});
+        tt.textContent = pt.d + " 卖·结构转弱(LH)";
+        tri.appendChild(tt); svg.appendChild(tri);
+      }
+    });
   }
 
   // 底背离标注(日线): 把当前底背离的两个低点在图上连线并标注(红=力度衰竭看反弹)
