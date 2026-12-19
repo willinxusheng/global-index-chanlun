@@ -335,7 +335,7 @@
     <button class="chip on" data-layer="path">路径包络</button>
     <button class="chip on" data-layer="nested">区间套</button>
     <span class="help">总览条：拖窗口移动 · 拖边缘改宽度 · 点空白跳转</span>
-    <span class="help">缠论买卖点：<b style="color:#f0524d">▲</b>一买(实心,底背驰有回测证据)/二买/三买 <b style="color:#24b273">▽</b>二卖/三卖 · 最新信号带日期标签 · 一卖(顶背驰)实证禁用 · 非买卖建议</span>
+    <span class="help">缠论六类买卖点：<b style="color:#f0524d">▲</b>一买/二买/三买 <b style="color:#24b273">▽</b>一卖/二卖/三卖 · 一卖顶背驰实证未通过仅标注(虚线) · 最新信号带日期标签 · 非买卖建议</span>
   </div>
   <div class="meta-strip" id="meta"></div>
   <div id="chartwrap">
@@ -355,6 +355,11 @@
     <span><span class="sw" style="background:#bc8cff44"></span>区间套·周线带</span>
     <span><span class="sw" style="background:#bc8cff88"></span>区间套·日线带（嵌套收窄）</span>
     <span><span class="sw" style="background:var(--amber)"></span>Fibonacci / 中枢价位</span>
+  </div>
+  <div class="legend" style="margin-top:6px;padding-top:8px;">
+    <span><b style="color:#f0524d">▲</b> 买：<b>一买</b>（实心·底背驰有 walk-forward 证据）/ 二买 / 三买（空心·结构级）</span>
+    <span><b style="color:#24b273">▽</b> 卖：<b>一卖</b>（虚线空心·顶背驰，实证未通过，仅标注）/ 二卖 / 三卖（空心·结构级）</span>
+    <span style="color:var(--muted-2)">中枢用已完成分型计算 · 最新信号带日期标签 · 历史统计非承诺</span>
   </div>
   <div class="nested-guide"><b>区间套读法</b>：紫色外带 = <b>周线级</b>转折可能落下的「价格 × 时间窗」；窗内更窄的深紫小带 = <b>日线级</b>收窄（区间套）。<b>先看外带定大区间</b>，价格进入外带后，<b>用内带收窄确认转折临近</b>——嵌套越窄、标签收窄%越高，转折点越集中、该窗口置信越高。报价落在重叠区时，结合"底背离雷达"（动能是否衰竭）判断方向。</div>
 </div>
@@ -482,6 +487,7 @@ function latestSignalLine(idx) {
   return '最新买卖点 <b style="color:' + c + '">' + (p.label || "") + '</b> ' + p.d.slice(5) +
     ' <span style="color:var(--muted-2)">(' + p.ago + '根前)</span>' +
     (p.st != null ? ' 力度' + Math.round(p.st * 100) + '%' : '') +
+    (p.grade === "ev_fail" ? ' <span style="color:#e3b341">实证未通过,仅标注</span>' : '') +
     (lt.on_last_bar ? ' <b style="color:#e3b341">当日新信号</b>' : '');
 }
 
@@ -868,11 +874,11 @@ function render() {
     }
   }
 
-  // 缠论标准买卖点分级打点(CI divergence.py 产出, 全历史, 每日重算; 非买卖建议):
-  //   ▲买(红): 一买(实心,底背驰有walk-forward证据)/二买/三买(空心结构级)
-  //   ▼卖(绿): 二卖/三卖(空心结构级); 一卖(顶背驰)实证跑输禁用, 不产出
+  // 缠论六类买卖点分级打点(CI divergence.py 产出, 全历史, 每日重算; 非买卖建议):
+  //   ▲买(红): 一买(实心,底背驰有walk-forward证据,grade=ev_ok)/二买/三买(空心结构级)
+  //   ▽卖(绿): 一卖(虚线空心,顶背驰实证未通过,grade=ev_fail)/二卖/三卖(空心结构级)
   //   latest.last(距最新K线≤10根)画大标记 + 文字标签, 突出"当前最新信号"
-  // 视窗过密(slot<2.5px)时只画背离级, 避免满屏标记。
+  // 视窗过密(slot<2.5px)时只画 ev_ok 的一买, 避免未通过实证的一卖误导 + 满屏标记。
   const sigData = idx.signals;
   if (sigData && sigData.points && sigData.points.length) {
     const date2i = {};
@@ -888,9 +894,10 @@ function render() {
     sigData.points.forEach(pt => {
       const bi = date2i[pt.d];
       if (bi == null || bi < s || bi > e) return;
-      if (dense && pt.kind !== "div") return;
+      if (dense && pt.grade !== "ev_ok") return;
       const b = bars[bi], x = xC(bi);
       const isDiv = pt.kind === "div";
+      const isFail = pt.grade === "ev_fail";
       const isLatest = pt.d === latestKey;
       const r = isLatest ? 7 : (isDiv ? 5 : 3.6);
       const lbl = pt.label || (isDiv ? "一买" : "结构");
@@ -903,16 +910,20 @@ function render() {
         tri.appendChild(tt); svg.appendChild(tri);
       } else {
         const cy = yP(b[3]) - (isLatest ? 20 : 11);
-        const tri = mkTri(x, cy, r, false, "none", "#24b273", 0.6);
+        const tri = mkTri(x, cy, r, false, "none", "#24b273", isFail ? 0.5 : 0.6);
+        // 一卖(顶背驰)实证未通过: 虚线空心弱化, 不与可用信号同视觉权重
+        if (isFail) tri.setAttribute("stroke-dasharray", "2 1.5");
         const tt = svgEl("title", {});
-        tt.textContent = pt.d + " " + lbl + " · " + (pt.ev || "");
+        tt.textContent = pt.d + " " + lbl + " · " + (pt.ev || "") +
+          (isDiv ? " 力度" + Math.round((pt.st || 0) * 100) + "%" : "");
         tri.appendChild(tt); svg.appendChild(tri);
       }
       // 最新信号: 大标记旁加带底框的文字标签(日期+分级), 让用户一眼看到当下信号
       if (isLatest) {
         const ty = pt.side === "B" ? yP(b[4]) + 38 : yP(b[3]) - 30;
-        const txt = lbl + " " + pt.d.slice(5);
-        const tw = txt.length * 7 + 8;
+        const txt = lbl + " " + pt.d.slice(5) + (isFail ? " (仅标注)" : "");
+        // 中文按全角宽度估算, 避免底框宽度不足压字
+        const tw = Array.from(txt).reduce((a, ch) => a + (ch.charCodeAt(0) > 255 ? 10 : 6), 0) + 10;
         svg.appendChild(svgEl("rect", { x: x - tw / 2, y: ty - 11, width: tw, height: 15,
           fill: "#0b1119", stroke: pt.side === "B" ? "#f0524d" : "#24b273", "stroke-width": 0.8, rx: 3, opacity: 0.95 }));
         const t = svgEl("text", { x: x, y: ty, "text-anchor": "middle", "font-size": 10,
@@ -1328,7 +1339,7 @@ function renderDivergence(dvEval) {
 
   el("dv_note").innerHTML =
     '判据：价格创更低的低点，但后一段下跌的 MACD 绿柱面积小于前一段（下跌力度衰竭）= 底背离；周线为大级别、日线为小级别。' +
-    '顶背离已禁用——walk-forward 实测在多数市场方向命中率低于基线（长牛中"涨势放缓"不是顶部），如实记录于 data/divergence_eval.json。' +
+    '顶背离(一卖)按六类完整性照常标注，但 walk-forward 实测看跌命中率不优于同期基线（长牛中"涨势放缓"不是顶部），统一标 grade=ev_fail、图上虚线空心弱化，不得作买卖依据；复核数字见 data/divergence_eval.json 的 top 分档。' +
     '实证为 walk-forward 禁 look-ahead、分档统计（双级别/单日线/单周线）；双级别共振历史样本偏小（全市场合计约 24 例），命中率为历史统计而非预测承诺，样本越小越需谨慎。' +
     '背离确认存在滞后（分型需左右各 k 根确认），为统计属性非实时交易信号；本看板不构成投资建议。';
 }

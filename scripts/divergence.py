@@ -4,15 +4,16 @@
 
 核心命题(用户): 大级别(周线) + 小级别(日线) 同时底背离 → 大盘要反弹。
 本模块把"底背离"变成可复现、禁 look-ahead、可实证的客观信号, 并用回测决定
-哪些信号真的能用 —— 统计不支持的信号(顶背离)一律禁用, 绝不灌水。
+哪些信号真的能用 —— 统计不支持的信号(顶背离)不得包装成可用信号, 但为满足
+缠论六类买卖点完整标注, 仍产出 1S 一卖并显式打 grade=ev_fail(仅标注, 不作依据)。
 
 判据: 缠论正统"两段力度比较"(MACD 柱面积背驰), 非动量点值(点值在长牛中
 会把"创新高后动量微降"误判为顶部, 实测顶背离方向持续跑输):
     - 底背离(bottom, 启用): 价格创更低的低点(p2<p1), 但后一下跌段的 MACD
       绿柱面积 < 前一下跌段 → 下跌力度衰竭 → 看反弹。
-    - 顶背离(top, 禁用): 价格创新高但红柱面积缩小。walk-forward 实测在
-      %d 个市场上方向命中率 17~50%%(多数为负收益后继续涨), 系统性跑输基线,
-      故本引擎不产出 top 信号(保留字段以兼容契约, 恒为 none), 如实记录于 eval。
+    - 顶背离(top, 仅标注): 价格创新高但红柱面积缩小。walk-forward 复核显示
+      看跌命中率不优于同期基线(多数为负收益后继续涨), 故 1S 一卖虽按六类
+      完整性产出, 统一标 grade=ev_fail, 前端以空心/虚线弱化, 如实记录于 eval.top。
 
 两级别: 周线(W)=日K resample 后算; 日线(D)=日K直接算。
 双级别共振 combo:
@@ -106,20 +107,63 @@ LEVELS = {
     "1B": ("一买", "底背驰(MACD面积), 有walk-forward回测证据"),
     "2B": ("二买", "一买后首个HL(回踩不破前低), 结构标注"),
     "3B": ("三买", "向上离开中枢后回踩不破ZG, 结构标注"),
+    "1S": ("一卖", "顶背驰(MACD面积), walk-forward实证未通过(仅标注, 不作买卖依据)"),
     "2S": ("二卖", "上涨趋势首个LH(高点降低), 结构标注"),
     "3S": ("三卖", "向下跌破中枢后反抽不回ZD, 结构标注"),
 }
 
+# 证据等级: 实证通过 / 结构标注(无方向承诺) / 实证未通过(仅供标注)
+GRADE = {"1B": "ev_ok", "2B": "struct", "3B": "struct",
+         "1S": "ev_fail", "2S": "struct", "3S": "struct"}
+
+
+def top_divergence(bars, k=PIV_K, gap=PIV_GAP):
+    """缠论面积背驰(顶, 与 bottom_divergence 镜像): 价创新高但后段红柱面积更小。
+    仅用于标注与实证复核; walk-forward 显示看跌命中率不优于基线, 不作买卖依据。
+    返回 {type, strength, pivots:[...]} 或 None(样本不足)。"""
+    hist = macd_hist(bars)
+    if hist is None:
+        return None
+    piv = fractal_pivots(bars, k=k, min_gap=gap)
+    lows = [p[0] for p in piv if p[1] == "L"]
+    highs = [p[0] for p in piv if p[1] == "H"]
+    out = {"type": "none", "strength": 0.0, "pivots": []}
+    if len(highs) < 2:
+        return out
+    h1, h2 = highs[-2], highs[-1]
+    l0 = max([q for q in lows if q < h1], default=None)
+    mid = [q for q in lows if h1 < q < h2]
+    l2 = max(mid) if mid else None
+    if l0 is None or l2 is None:
+        return out
+    area1 = sum(hist[j] for j in range(l0, h1 + 1) if hist[j] > 0)
+    area2 = sum(hist[j] for j in range(l2, h2 + 1) if hist[j] > 0)
+    p1, p2 = bars[h1][3], bars[h2][3]     # 高点用 high
+    if area1 > 0 and p2 > p1 and area2 < area1 * (1 - MIN_STRENGTH):
+        strength = min(1.0, (area1 - area2) / area1)
+        out["type"] = "top"
+        out["strength"] = round(strength, 4)
+        out["pivots"] = [
+            {"idx": h1, "date": bars[h1][0], "price": round(p1, 4), "area": round(area1, 6)},
+            {"idx": l2, "date": bars[l2][0], "price": round(bars[l2][4], 4), "area": None},
+            {"idx": h2, "date": bars[h2][0], "price": round(p2, 4), "area": round(area2, 6)},
+        ]
+    return out
+
 
 def trade_signals(bars, k=PIV_K, gap=PIV_GAP):
-    """缠论标准买卖点分级标注(全历史, 供前端在K线上打点; 非买卖建议)。
-    分级(一买/二买/三买/二卖/三卖), 守实证纪律: 顶背驰(一卖)实证跑输禁用, 不产出。
+    """缠论标准买卖点六类分级标注(全历史, 供前端在K线上打点; 非买卖建议)。
+    一买/二买/三买 + 一卖/二卖/三卖, 每类带 grade 证据等级, 严禁把未通过实证的
+    一卖与一买同等呈现。
       1B 一买: 低点创新低但后段 MACD 绿柱面积 < 前段(与 bottom_divergence 同判据) → div级
       2B 二买: 下跌趋势中首个 HL(低点抬高)
       3B 三买: 向上离开中枢后, 回踩低点不破中枢上沿 ZG
+      1S 一卖: 高点创新高但后段 MACD 红柱面积 < 前段(顶背驰), 实证未通过 → div级但 grade=ev_fail
       2S 二卖: 上涨趋势中首个 LH(高点降低)
       3S 三卖: 向下跌破中枢后, 反抽高点不回中枢下沿 ZD
-    返回 [{d, side, kind, lvl, label, ev, p, st?}] 按时间升序。"""
+    中枢一律用"已完成"分型(piv_so_far[:-1])计算, 不含当前回踩/反抽点,
+    避免当前点把中枢区间拉宽导致三买/三卖几乎不触发(此前真实 bug)。
+    返回 [{d, side, kind, grade, lvl, label, ev, p, st?}] 按时间升序。"""
     hist = macd_hist(bars)
     if hist is None:
         return []
@@ -131,7 +175,8 @@ def trade_signals(bars, k=PIV_K, gap=PIV_GAP):
     def emit(pi, price, lvl, kind, st=None):
         label, ev = LEVELS[lvl]
         d = {"d": bars[pi][0], "side": lvl[1], "kind": kind,
-             "lvl": lvl, "label": label, "ev": ev, "p": round(price, 4)}
+             "grade": GRADE[lvl], "lvl": lvl, "label": label, "ev": ev,
+             "p": round(price, 4)}
         if st is not None:
             d["st"] = round(st, 4)
         out.append(d)
@@ -145,7 +190,9 @@ def trade_signals(bars, k=PIV_K, gap=PIV_GAP):
     piv_so_far = []
     for pi, t in piv:
         piv_so_far.append([pi, t])
-        zs = zhongshu(piv_so_far, bars) if len(piv_so_far) >= 4 else None
+        # 已完成中枢: 不含当前回踩/反抽点(否则当前点参与 ZG/ZD 计算, 三买三卖被自身污染)
+        done = piv_so_far[:-1]
+        zs = zhongshu(done, bars) if len(done) >= 4 else None
         if t == "L":
             price = bars[pi][4]
             if last_l is not None:
@@ -176,7 +223,17 @@ def trade_signals(bars, k=PIV_K, gap=PIV_GAP):
             price = bars[pi][3]
             if last_h is not None:
                 marked = False
-                if price < last_h[1] and last_h[2] == "hh":
+                # 一卖(顶背驰): 高点创新高但后段红柱面积 < 前段; 与 1B 镜像同判据
+                l0 = max([q for q in lows if q < last_h[0]], default=None)
+                mid = [q for q in lows if last_h[0] < q < pi]
+                l2 = max(mid) if mid else None
+                if l0 is not None and l2 is not None:
+                    area1 = sum(hist[j] for j in range(l0, last_h[0] + 1) if hist[j] > 0)
+                    area2 = sum(hist[j] for j in range(l2, pi + 1) if hist[j] > 0)
+                    if area1 > 0 and price > last_h[1] and area2 < area1 * (1 - MIN_STRENGTH):
+                        emit(pi, price, "1S", "div", min(1.0, (area1 - area2) / area1))
+                        marked = True
+                if not marked and price < last_h[1] and last_h[2] == "hh":
                     emit(pi, price, "2S", "struct"); marked = True
                 # 三卖: 中枢下沿之下的反抽(此前曾有低点向下跌破中枢)
                 if not marked and zs:
@@ -208,7 +265,8 @@ def signal_latest(bars, pts, recent_n=10):
     }
 
 
-SIG_METHOD = "chanlun buy/sell points v2 (1B一买底背驰有回测证据|2B二买首HL|3B三买回踩ZG|2S二卖首LH|3S三卖反抽ZD; 1S一卖顶背驰实证禁用)"
+SIG_METHOD = ("chanlun buy/sell points v3 六类齐全 (1B一买底背驰有回测证据|2B二买首HL|3B三买回踩ZG|"
+              "1S一卖顶背驰实证未通过仅标注|2S二卖首LH|3S三卖反抽ZD; 中枢用已完成分型不算当前点)")
 
 
 def combo_signal(daily, weekly):
@@ -273,6 +331,35 @@ def backtest(bars, fwd):
     return out
 
 
+def backtest_top(bars, fwd):
+    """一卖(顶背驰) walk-forward 复核: 看跌命中率 vs 同期基线看跌比例。
+    只用于如实标注 grade=ev_fail 的证据, 不因结果好坏启停信号
+    (六类完整标注是用户要求; 但不得把未通过实证的一卖包装成可用信号)。"""
+    times = _candidate_times(bars, PIV_K, PIV_GAP, FWD_LONG)
+    if not times:
+        return None
+    sig, base = [0, 0, 0.0], [0, 0, 0.0]
+    for t in times:
+        if t + fwd >= len(bars):
+            continue
+        d = top_divergence(bars[:t + 1], PIV_K, PIV_GAP)
+        if d is None:
+            continue
+        r = bars[t + fwd][2] / bars[t][2] - 1
+        if not math.isfinite(r):
+            continue
+        down = 1 if r < 0 else 0
+        base[1] += 1; base[0] += down; base[2] += r
+        if d["type"] == "top":
+            sig[1] += 1; sig[0] += down; sig[2] += r
+    if sig[1] < 3 or not base[1]:
+        return None
+    sr, br = sig[0] / sig[1], base[0] / base[1]
+    return {"fwd": fwd, "sig_samples": sig[1], "sig_hit_rate": round(sr, 4),
+            "base_hit_rate": round(br, 4), "gain_pp": round((sr - br) * 100, 2),
+            "mean_fwd_pct": round(sig[2] / sig[1] * 100, 3)}
+
+
 def g10_check(idx, ev):
     d = idx.get("divergence")
     if not d:
@@ -316,10 +403,13 @@ def main():
         # 笔级买卖信号标注(全历史, 前端K线打点用; 非买卖建议)
         sig_pts = trade_signals(bars)
         idx["signals"] = {"method": SIG_METHOD, "as_of": bars[-1][0],
+                          "grades": GRADE, "levels": {k: v[0] for k, v in LEVELS.items()},
                           "points": sig_pts, "latest": signal_latest(bars, sig_pts)}
 
         ev10 = backtest(bars, FWD)
         ev20 = backtest(bars, FWD_LONG)
+        top10 = backtest_top(bars, FWD)
+        top20 = backtest_top(bars, FWD_LONG)
         ok = g10_check(idx, ev10)
         print("  %s %s: G10 | D=%s(%.2f) W=%s(%.2f) → %s/%s" % (
             "✅" if ok else "❌", key, d["type"], d["strength"],
@@ -336,7 +426,15 @@ def main():
                 ev20["sig_samples"], ev20["sig_hit_rate"] * 100, ev20["base_hit_rate"] * 100,
                 ev20["gain_pp"], ev20["mean_fwd_pct"], ev20["dual_samples"],
                 ("%.0f%%" % (ev20["dual_hit_rate"] * 100)) if ev20["dual_hit_rate"] is not None else "-"))
-        evals[key] = {"h10": ev10, "h20": ev20}
+        if top10 and top20:
+            print("     h=10 一卖(顶背驰) n=%d 看跌命中 %.0f%% vs 基线 %.0f%% (%+.1fpp) 均值%+.2f%% | h=20 n=%d %.0f%% vs %.0f%% (%+.1fpp)" % (
+                top10["sig_samples"], top10["sig_hit_rate"] * 100, top10["base_hit_rate"] * 100,
+                top10["gain_pp"], top10["mean_fwd_pct"], top20["sig_samples"],
+                top20["sig_hit_rate"] * 100, top20["base_hit_rate"] * 100, top20["gain_pp"]))
+        evals[key] = {"h10": ev10, "h20": ev20,
+                      "top": {"h10": top10, "h20": top20},
+                      "signal_counts": {lv: sum(1 for p in sig_pts if p["lvl"] == lv)
+                                        for lv in LEVELS}}
         if not ok:
             fatal = True
 
@@ -352,9 +450,11 @@ def main():
                    "piv_gap": PIV_GAP, "w_piv_k": W_PIV_K, "w_piv_gap": W_PIV_GAP,
                    "fwd": FWD, "fwd_long": FWD_LONG, "min_strength": MIN_STRENGTH,
                    "min_sig_samples": MIN_SIG_SAMPLES},
-        "criterion": "底背离=价创新低且后段MACD绿柱面积<前段(力度衰竭); 顶背离禁用(实证方向跑输)",
-        "baseline": "同期全样本上涨比例; 分档dual/donly/wonly",
-        "honesty": "双级别共振样本量偏小(n≈24), 命中率为历史统计非承诺; 顶背离经A/B否决",
+        "criterion": "底背离=价创新低且后段MACD绿柱面积<前段(力度衰竭); 顶背离=价创新高且后段红柱面积<前段, 仅作六类完整性标注(实证方向跑输, grade=ev_fail)",
+        "baseline": "同期全样本上涨比例; 分档dual/donly/wonly; 一卖复核用同期看跌比例",
+        "signal_system": {"levels": {k: v[0] for k, v in LEVELS.items()}, "grades": GRADE,
+                          "note": "六类齐全(一/二/三买 + 一/二/三卖); 中枢用已完成分型不含当前点; 仅1B有正向walk-forward证据"},
+        "honesty": "双级别共振样本量偏小(n≈24), 命中率为历史统计非承诺; 顶背离经walk-forward复核, 看跌命中率不优于基线, 一卖标注但不得作买卖依据",
     }
     if fatal:
         print("REAL_EXIT=1 背离契约/样本未达标, 不改写 indices.json")
