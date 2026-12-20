@@ -15,6 +15,7 @@
 import json
 import math
 import os
+import random
 import sys
 import time
 import urllib.request
@@ -77,8 +78,10 @@ EM_URL = ("https://push2his.eastmoney.com/api/qt/stock/kline/get"
           "&klt=101&fqt=1&end=20500101&lmt={lmt}")
 TX_URL = ("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
           "?param={code},day,,,{lmt},qfq")
-YH_URL = ("https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
-          "?range={rng}&interval=1d")
+# yahoo 双 host: query1/query2 同一数据不同入口, 单 host 限流/超时可直接换 host,
+# 缓解 ks11/n225 实际只有 "东财(常被封锁)+yahoo" 双源、yahoo 一挂即单源的脆弱性。
+YH_HOSTS = ("https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com")
+YH_PATH = "/v8/finance/chart/{sym}?range={rng}&interval=1d"
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 global-index-chanlun/1.0"
 
@@ -90,13 +93,14 @@ def http_get_json(url: str, timeout: int = 20):
 
 
 def with_retry(fn, *args, tag="", errors=None):
+    # 退避加长 + 随机抖动: CI 上东财常被限流(429/连接重置), 固定短间隔容易连续撞墙
     for attempt in range(RETRY):
         try:
             return fn(*args)
         except Exception as e:  # noqa: BLE001
             if errors is not None:
                 errors.append("%s retry%d: %r" % (tag, attempt + 1, e))
-            time.sleep(1.5 * (attempt + 1))
+            time.sleep(min(9.0, 2.0 * (attempt + 1)) + random.random())
     return None
 
 
@@ -122,7 +126,15 @@ def fetch_tx(code: str, lmt: int):
 
 def fetch_yahoo(sym: str, lmt: int):
     rng = "2y" if lmt <= 520 else "10y"
-    raw = http_get_json(YH_URL.format(sym=sym, rng=rng))
+    raw, last_err = None, None
+    for host in YH_HOSTS:
+        try:
+            raw = http_get_json(host + YH_PATH.format(sym=sym, rng=rng))
+            break
+        except Exception as e:  # noqa: BLE001 — 换 host 再试, 最后一次错误上交 with_retry
+            last_err = e
+    if raw is None:
+        raise last_err
     r = ((raw or {}).get("chart") or {}).get("result") or []
     if not r:
         raise ValueError("yahoo empty result")

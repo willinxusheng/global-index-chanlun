@@ -137,6 +137,7 @@
   .nd .band { font-size: 12px; margin-top: 5px; font-variant-numeric: tabular-nums; letter-spacing: -.1px; }
   .nd .sub { font-size: 10px; color: var(--muted-2); margin-top: 3px; font-variant-numeric: tabular-nums; }
   .nd .sub b { color: var(--muted); font-weight: 600; }
+  .nd.stale { opacity: 0.55; }
   .nd-note { color: var(--muted-2); font-size: 11px; line-height: 1.8; margin: 10px 2px 0; }
   .nd-note b { color: var(--muted); }
   /* 长标题 + 长说明在窄屏时换行而不折字 */
@@ -464,14 +465,36 @@ function nextDayView(idx, cov) {
   const sEff = Math.max(-1.3, Math.min(1.3, (fc.ensemble_score || 0) + 0.4 * (fc.res_bias || 0)));
   const hw = fc.k_vol * sgPx;
   const strong = Math.abs(sEff) >= 0.6;
+  const bias = fc.res_bias || 0;
+  // 三档硬过滤(与回测 res_dir_hit 口径一致: |bias|>=0.3 视为共振在场):
+  //   可交易 = 强信号 ∧ 共振在场 ∧ 两者同向(置信用 res_dir_hit, 10 日口径);
+  //   观望   = 强信号但无共振确认(dir_sweep_eff, 次日口径), 或强信号与共振方向冲突;
+  //   不做   = 弱信号 |sEff|<0.6。
+  const resonant = Math.abs(bias) >= 0.3;
+  const sameDir = resonant && ((sEff >= 0) === (bias >= 0));
   const sw = cov && (cov.dir_sweep_eff || cov.dir_sweep);
+  let tier, hit = null, n = null, hitScope = null;
+  if (strong && resonant && sameDir) {
+    tier = "trade";
+    hit = cov && cov.res_dir_hit != null ? cov.res_dir_hit : null;
+    n = cov && cov.res_dir_n != null ? cov.res_dir_n : null;
+    hitScope = "10日同向";
+  } else if (strong && resonant && !sameDir) {
+    tier = "conflict";
+  } else if (strong) {
+    tier = "watch";
+    hit = sw ? sw["1"] : null;
+    n = cov ? (cov.dir_sweep_eff_n || cov.dir_sweep_n) : null;
+    hitScope = "次日同向";
+  } else {
+    tier = "skip";
+  }
   return {
     close: close, up: sEff >= 0, s: sEff, strong: strong, asof: last[0],
     lo: close - hw * (1 - 0.25 * sEff),
     hi: close + hw * (1 + 0.25 * sEff),
     hwPct: hw / close * 100,
-    hit: strong && sw ? sw["1"] : null,
-    n: strong && cov ? (cov.dir_sweep_eff_n || cov.dir_sweep_n) : null,
+    tier: tier, hit: hit, n: n, hitScope: hitScope, bias: bias, resonant: resonant,
     // 次日带(√1) holdout 真实覆盖/样本 —— 由 predict.py 独立测算写入 eval, 供说明文字动态展示(替代硬编码)
     ndCov: cov && cov.next_day_coverage != null ? cov.next_day_coverage : null,
     ndN: cov && cov.next_day_samples != null ? cov.next_day_samples : null
@@ -494,6 +517,7 @@ function latestSignalLine(idx) {
 function renderNextDay() {
   const box = el("nextday"); if (!box || !DATA) return;
   const ev = window.__eval;
+  const staleGap = (window.__fresh && window.__fresh.staleGap) || {};
   let html = "";
   Object.keys(DATA.indices).forEach(key => {
     const idx = DATA.indices[key];
@@ -503,31 +527,47 @@ function renderNextDay() {
         '<div class="band" style="color:var(--muted-2)">结构不足</div></div>';
       return;
     }
+    // 新鲜度门禁: 落后基准日 >=2 个交易日 → 整卡降级, 方向/档位一律不可用, 防"拿旧数据预测明天"
+    const gap = staleGap[key];
+    const stale = gap != null;
     const col = nd.up ? "var(--up)" : "var(--down)";
-    html += '<div class="nd">' +
+    const tierBadge = {
+      trade: '<b style="color:' + col + '">可交易</b> <span style="color:var(--muted-2)">强信号∧共振确认</span>',
+      watch: '<b style="color:#e3b341">观望</b> <span style="color:var(--muted-2)">强信号 · 无共振确认</span>',
+      conflict: '<b style="color:#e3b341">观望</b> <span style="color:var(--muted-2)">强信号与共振方向冲突</span>',
+      skip: '<span style="color:var(--muted-2)">不做 · 信号弱 |s|&lt;0.6</span>'
+    }[nd.tier];
+    const tierColor = { trade: col, watch: "#e3b341", conflict: "#e3b341", skip: "var(--muted-2)" }[nd.tier];
+    html += '<div class="nd' + (stale ? ' stale' : '') + '" style="border-left:3px solid ' + (stale ? 'var(--muted-2)' : tierColor) + '">' +
       '<div class="hd"><span class="nm">' + idx.market + ' · ' + idx.name +
       (nd.asof ? ' <span style="color:var(--muted-2)">' + nd.asof.slice(5) + '</span>' : '') + '</span>' +
-      '<span class="dir" style="color:' + col + '">' + (nd.up ? "↑" : "↓") + (nd.up ? "偏多" : "偏空") + '</span></div>' +
+      (stale
+        ? '<span class="dir" style="color:var(--muted-2)">— 滞后</span>'
+        : '<span class="dir" style="color:' + col + '">' + (nd.up ? "↑" : "↓") + (nd.up ? "偏多" : "偏空") + '</span>') + '</div>' +
       '<div class="band">' + fmt(nd.lo) + ' ~ ' + fmt(nd.hi) + '</div>' +
-      '<div class="sub">带宽 ±' + nd.hwPct.toFixed(2) + '% · 集成分 <b>' + nd.s.toFixed(2) + '</b></div>' +
-      '<div class="sub">' + (nd.hit != null
-        ? '次日同向 <b>' + (nd.hit * 100).toFixed(1) + '%</b>' + (nd.n ? ' <span style="color:var(--muted-2)">(n=' + nd.n + ')</span>' : '')
-        : '<span style="color:var(--muted-2)">信号弱 |s|&lt;0.6 · 不套用命中率</span>') + '</div>' +
+      '<div class="sub">带宽 ±' + nd.hwPct.toFixed(2) + '% · 集成分 <b>' + nd.s.toFixed(2) + '</b>' +
+      (nd.resonant ? ' · 共振bias <b style="color:' + (nd.bias >= 0 ? 'var(--up)' : 'var(--down)') + '">' + nd.bias.toFixed(2) + '</b>' : '') + '</div>' +
+      (stale
+        ? '<div class="sub"><span style="color:#f0524d;font-weight:700">数据滞后 ' + gap + ' 个交易日 · 预测不可用</span></div>'
+        : '<div class="sub">' + tierBadge +
+          (nd.hit != null
+            ? ' · ' + nd.hitScope + ' <b>' + (nd.hit * 100).toFixed(1) + '%</b>' + (nd.n ? ' <span style="color:var(--muted-2)">(n=' + nd.n + ')</span>' : '')
+            : (nd.tier === "conflict" || nd.tier === "skip" ? '' : ' <span style="color:var(--muted-2)">· 不套用命中率</span>')) + '</div>') +
       '<div class="sub">' + latestSignalLine(idx) + '</div>' +
       '</div>';
   });
   box.innerHTML = html;
   // 说明文字按当日实时样本动态生成, 避免硬编码数字过时
-  const strong = Object.keys(DATA.indices).map(k => nextDayView(DATA.indices[k], ev && ev[k])).filter(x => x && x.hit != null);
+  const views = Object.keys(DATA.indices).map(k => nextDayView(DATA.indices[k], ev && ev[k])).filter(Boolean);
+  const trades = views.filter(x => x.tier === "trade");
+  const watches = views.filter(x => x.tier === "watch");
   const note = el("nextday_note");
-  if (note && strong.length) {
-    const hs = strong.map(x => x.hit);
-    const nn = strong.reduce((s, x) => s + (x.n || 0), 0);
+  if (note && views.length) {
     // 次日带覆盖/样本量从 eval 的真实 holdout 回测动态读取(不再硬编码过时数字);
     // 若 eval 尚无该字段(旧数据), 明确标注"待测"而非编造数字。
-    const allNd = Object.keys(DATA.indices).map(k => nextDayView(DATA.indices[k], ev && ev[k])).filter(x => x && x.ndCov != null);
+    const allNd = views.filter(x => x.ndCov != null);
     let covPhrase;
-    if (allNd.length === Object.keys(DATA.indices).length) {
+    if (allNd.length === views.length) {
       const cs = allNd.map(x => x.ndCov);
       const nmin = Math.min(...allNd.map(x => x.ndN || 0));
       covPhrase = '六市场次日带(√1) holdout 收盘覆盖 <b>' + (Math.min(...cs) * 100).toFixed(1) + '%–' +
@@ -535,11 +575,20 @@ function renderNextDay() {
     } else {
       covPhrase = '六市场次日带历史覆盖正在按新口径回测（暂缺，不引用旧数字）';
     }
+    // 三档口径与真实数字全部动态生成: 可交易取 res_dir_hit(10日), 观望取 dir_sweep_eff(次日)
+    const rng = arr => arr.length
+      ? '<b>' + (Math.min(...arr.map(x => x.hit)) * 100).toFixed(1) + '%–' + (Math.max(...arr.map(x => x.hit)) * 100).toFixed(1) + '%</b>（每市场 n=' + Math.min(...arr.map(x => x.n || 0)) + '–' + Math.max(...arr.map(x => x.n || 0)) + '）'
+      : '';
+    const tradePhrase = trades.length
+      ? '当日 <b>' + trades.length + '/6</b> 个市场「可交易」（强信号∧共振同向），历史共振样本 10 日同向 ' + rng(trades.filter(x => x.hit != null)) + '。'
+      : '当日无市场达到「可交易」（需强信号∧共振同向同时成立）。';
+    const watchPhrase = watches.length
+      ? '<b>' + watches.length + '/6</b> 个「观望」（强信号但无共振确认），次日同向 ' + rng(watches.filter(x => x.hit != null)) + '，边际有限。'
+      : '无「观望」市场。';
     note.innerHTML = '读法：<b>区间是你明天该接受的波动范围</b>，不是涨跌承诺——' + covPhrase + '。' +
-      '当日 <b>' + strong.length + '/6</b> 个市场达到强信号（|集成分|≥0.6），其次日同向命中率 ' +
-      '<b>' + (Math.min(...hs) * 100).toFixed(1) + '%–' + (Math.max(...hs) * 100).toFixed(1) + '%</b>（合计 n=' + nn + '）——' +
-      '统计上高于抛硬币，但边际有限，方向只作观察；弱信号市场不套用该命中率（避免把小样本条件概率当普适结论）。' +
-      '真要做决策，看下方「实战操作建议」的共振 + 背离 + 区间套组合。';
+      '<b>三档硬过滤</b>：「可交易」= |集成分|≥0.6 ∧ 共振在场(|bias|≥0.3) ∧ 两者同向；' +
+      '「观望」= 强信号但无共振确认或方向冲突；「不做」= 弱信号。' + tradePhrase + watchPhrase +
+      '命中率均为历史 walk-forward 统计而非承诺；数据滞后 ≥2 个交易日的市场自动降级为不可用。';
   }
 }
 
@@ -1588,16 +1637,28 @@ function loadAll() {
       DATA = d;
       // 数据新鲜度: 逐个市场判断, 不能用"全市场最大日期"掩盖个别市场滞后
       // (根因: 12-10 时 n225/ks11 有当日bar而 sh/hsi/spx/ndx 停在 12-09, maxLast=12-10 → 不告警, 用户误以为全同步)
-      const dayAge = ds => Math.floor((Date.now() - new Date(ds + "T00:00:00+08:00").getTime()) / 86400000);
+      // 交易日口径: 自然日差会把"周五数据周日看"误判为滞后, 必须用交易日数(剔除周六日)
+      const tDays = (a, b) => {
+        if (!a || !b || a >= b) return 0;
+        let dd = new Date(a + "T00:00:00Z"), n = 0, guard = 0;
+        const end = new Date(b + "T00:00:00Z");
+        while (dd < end && guard++ < 3700) { dd.setUTCDate(dd.getUTCDate() + 1); const w = dd.getUTCDay(); if (w !== 0 && w !== 6) n++; }
+        return n;
+      };
       const ents = Object.entries(d.indices || {}).filter(([, ix]) => ix.last_date);
       const lastDates = ents.map(([, ix]) => ix.last_date);
       const maxLast = lastDates.reduce((a, b) => (a > b ? a : b), "");
       const minLast = lastDates.reduce((a, b) => (a && a < b ? a : b), maxLast);
-      const stale = ents.filter(([, ix]) => dayAge(ix.last_date) >= 2);
+      const todayStr = new Date().toISOString().slice(0, 10);
+      // banner 告警: 相对今天 >=3 个交易日(容忍周末/单个假日)
+      const stale = ents.filter(([, ix]) => tDays(ix.last_date, todayStr) >= 3);
+      // 次日卡降级: 相对基准日(全市场最新交易日) >=2 个交易日
+      const staleGap = {};
+      ents.forEach(([k, ix]) => { const g = tDays(ix.last_date, maxLast); if (g >= 2) staleGap[k] = g; });
       let freshHtml = "";
       if (maxLast) {
         if (stale.length) {
-          freshHtml = ' · <span style="color:#f0524d;font-weight:700">⚠ ' + stale.length + ' 个市场滞后 ≥2 天（' +
+          freshHtml = ' · <span style="color:#f0524d;font-weight:700">⚠ ' + stale.length + ' 个市场滞后 ≥3 个交易日（' +
             stale.map(([, ix]) => ix.name + ' ' + ix.last_date).join('、') + '）</span>';
         } else if (minLast !== maxLast) {
           freshHtml = ' · 数据截至 ' + minLast + '~' + maxLast + '（<span style="color:#e3b341">跨市场不同步 · 见各卡</span>）';
@@ -1607,7 +1668,7 @@ function loadAll() {
       }
       el("gen").innerHTML = "生成于 " + d.generated_at.replace("T", " ") + freshHtml + " · CI 独家写盘 · 每交易日 18:35";
       el("ver").textContent = (d.forecast_meta && d.forecast_meta.version) ? d.forecast_meta.version : "—";
-      window.__fresh = { maxLast: maxLast, minLast: minLast, stale: stale.map(([k]) => k) };
+      window.__fresh = { maxLast: maxLast, minLast: minLast, stale: stale.map(([k]) => k), staleGap: staleGap };
       // 辅助数据失败不阻塞主图: 各自降级
       return Promise.all([
         fetchJSON("data/forecast_eval.json", 30000).catch(() => null).then(ev => { window.__eval = ev; return ev; }),
