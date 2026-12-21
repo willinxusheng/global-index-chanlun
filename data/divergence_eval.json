@@ -173,7 +173,7 @@
   "signal_counts": {
    "1B": 9,
    "2B": 19,
-   "3B": 22,
+   "3B": 21,
    "1S": 33,
    "2S": 21,
    "3S": 1
@@ -233,7 +233,7 @@
   "signal_counts": {
    "1B": 10,
    "2B": 20,
-   "3B": 17,
+   "3B": 16,
    "1S": 28,
    "2S": 20,
    "3S": 6
@@ -337,16 +337,16 @@
     "fwd": 10,
     "sig_samples": 38,
     "sig_hit_rate": 0.5263,
-    "base_hit_rate": 0.4541,
-    "gain_pp": 7.23,
+    "base_hit_rate": 0.4565,
+    "gain_pp": 6.98,
     "mean_fwd_pct": 0.914
    },
    "h20": {
     "fwd": 20,
     "sig_samples": 38,
     "sig_hit_rate": 0.4474,
-    "base_hit_rate": 0.3676,
-    "gain_pp": 7.98,
+    "base_hit_rate": 0.3696,
+    "gain_pp": 7.78,
     "mean_fwd_pct": 1.3
    }
   },
