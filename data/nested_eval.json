@@ -75,36 +75,36 @@
   "nested": {
    "steps": 1222,
    "emitted": 1222,
-   "hit_rate": 0.757,
-   "pivot_hit_rate": 0.5008,
-   "mean_width_pct": 8.47
+   "hit_rate": 0.7578,
+   "pivot_hit_rate": 0.5016,
+   "mean_width_pct": 8.48
   },
   "l1_only": {
    "steps": 1222,
    "emitted": 1222,
-   "hit_rate": 0.8527,
-   "pivot_hit_rate": 0.6309,
-   "mean_width_pct": 11.9
+   "hit_rate": 0.8535,
+   "pivot_hit_rate": 0.6318,
+   "mean_width_pct": 11.91
   },
-  "shrink_ratio": 0.2882,
+  "shrink_ratio": 0.288,
   "method": "chan-nested W⊃D⊃M v2"
  },
  "n225": {
   "nested": {
    "steps": 1219,
    "emitted": 1219,
-   "hit_rate": 0.7769,
-   "pivot_hit_rate": 0.4619,
+   "hit_rate": 0.776,
+   "pivot_hit_rate": 0.4602,
    "mean_width_pct": 6.89
   },
   "l1_only": {
    "steps": 1219,
    "emitted": 1219,
-   "hit_rate": 0.8441,
-   "pivot_hit_rate": 0.5751,
-   "mean_width_pct": 9.33
+   "hit_rate": 0.8433,
+   "pivot_hit_rate": 0.5734,
+   "mean_width_pct": 9.34
   },
-  "shrink_ratio": 0.2615,
+  "shrink_ratio": 0.2623,
   "method": "chan-nested W⊃D⊃M v2"
  }
 }
