@@ -5,7 +5,7 @@
    "emitted": 1212,
    "hit_rate": 0.7847,
    "pivot_hit_rate": 0.5017,
-   "mean_width_pct": 5.39
+   "mean_width_pct": 5.4
   },
   "l1_only": {
    "steps": 1212,
@@ -14,7 +14,7 @@
    "pivot_hit_rate": 0.6081,
    "mean_width_pct": 7.19
   },
-  "shrink_ratio": 0.2503,
+  "shrink_ratio": 0.249,
   "method": "chan-nested W⊃D⊃M v2"
  },
  "hsi": {
@@ -22,53 +22,53 @@
    "steps": 1229,
    "emitted": 1229,
    "hit_rate": 0.7771,
-   "pivot_hit_rate": 0.4679,
-   "mean_width_pct": 8.51
+   "pivot_hit_rate": 0.467,
+   "mean_width_pct": 8.5
   },
   "l1_only": {
    "steps": 1229,
    "emitted": 1229,
    "hit_rate": 0.847,
-   "pivot_hit_rate": 0.6168,
+   "pivot_hit_rate": 0.6159,
    "mean_width_pct": 11.68
   },
-  "shrink_ratio": 0.2714,
+  "shrink_ratio": 0.2723,
   "method": "chan-nested W⊃D⊃M v2"
  },
  "spx": {
   "nested": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.7155,
-   "pivot_hit_rate": 0.4135,
-   "mean_width_pct": 5.73
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.7158,
+   "pivot_hit_rate": 0.414,
+   "mean_width_pct": 5.74
   },
   "l1_only": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.7841,
-   "pivot_hit_rate": 0.5108,
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.7842,
+   "pivot_hit_rate": 0.5111,
    "mean_width_pct": 7.3
   },
-  "shrink_ratio": 0.2151,
+  "shrink_ratio": 0.2137,
   "method": "chan-nested W⊃D⊃M v2"
  },
  "ndx": {
   "nested": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.7522,
-   "pivot_hit_rate": 0.4606,
-   "mean_width_pct": 7.99
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.7524,
+   "pivot_hit_rate": 0.4602,
+   "mean_width_pct": 8.0
   },
   "l1_only": {
-   "steps": 1255,
-   "emitted": 1255,
-   "hit_rate": 0.8327,
-   "pivot_hit_rate": 0.5873,
+   "steps": 1256,
+   "emitted": 1256,
+   "hit_rate": 0.8328,
+   "pivot_hit_rate": 0.5868,
    "mean_width_pct": 9.99
   },
-  "shrink_ratio": 0.2002,
+  "shrink_ratio": 0.1992,
   "method": "chan-nested W⊃D⊃M v2"
  },
  "ks11": {
