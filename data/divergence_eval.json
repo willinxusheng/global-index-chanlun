@@ -204,7 +204,7 @@
    "base_hit_rate": 0.6124,
    "gain_pp": 4.47,
    "mean_fwd_pct": 2.125,
-   "mean_base_pct": 1.232,
+   "mean_base_pct": 1.235,
    "dual_samples": 4,
    "dual_hit_rate": 1.0,
    "donly_samples": 14,
