@@ -254,11 +254,11 @@
     "base": {
      "n": 2443,
      "hit_rate": 0.6459,
-     "mean_fwd_pct": 0.512,
+     "mean_fwd_pct": 0.511,
      "mean_maxdd_pct": -1.615
     },
     "hit_gain_pp": 2.08,
-    "mean_gain_pp": 0.391
+    "mean_gain_pp": 0.392
    },
    "h20": {
     "fwd": 20,
