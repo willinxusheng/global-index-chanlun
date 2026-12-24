@@ -1,11 +1,13 @@
 {
- "generated_at": "2026-12-24T10:54:05+08:00",
+ "generated_at": "2026-12-24T16:17:45+08:00",
  "method": "pivot-cluster resonance v1",
  "params": {
   "window_days": 3,
   "min_markets": 3,
   "fwd": 10,
-  "zigzag_pct": 0.03
+  "zigzag_pct": 0.03,
+  "active_days": 12,
+  "decay_days": 10
  },
  "stats": {
   "top": {
@@ -369,5 +371,21 @@
    "size": 4
   }
  ],
- "active": []
+ "active": [
+  {
+   "t0": "2026-12-15",
+   "t1": "2026-12-17",
+   "type": "L",
+   "markets": [
+    "hsi",
+    "ks11",
+    "ndx",
+    "spx"
+   ],
+   "size": 4,
+   "age_days": 7,
+   "weight": 0.3,
+   "bias_contrib": 0.4
+  }
+ ]
 }
