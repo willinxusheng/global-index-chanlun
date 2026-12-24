@@ -362,7 +362,7 @@
     <span><b style="color:#24b273">▽</b> 卖：<b>一卖</b>（虚线空心·顶背驰，实证未通过，仅标注）/ 二卖 / 三卖（空心·结构级）</span>
     <span style="color:var(--muted-2)">每个信号旁直接写分级文字(过密自动避让/抽稀) · 最新信号带日期标签 · 历史统计非承诺</span>
   </div>
-  <div class="nested-guide"><b>区间套读法</b>：紫色外带 = <b>周线级</b>转折可能落下的「价格 × 时间窗」；窗内更窄的深紫小带 = <b>日线级</b>收窄（区间套）。<b>先看外带定大区间</b>，价格进入外带后，<b>用内带收窄确认转折临近</b>——嵌套越窄、标签收窄%越高，转折点越集中、该窗口置信越高。报价落在重叠区时，结合"底背离雷达"（动能是否衰竭）判断方向。</div>
+  <div class="nested-guide"><b>区间套读法</b>：紫色外带 = <b>周线级</b>转折可能落下的「价格 × 时间窗」；窗内更窄的深紫小带 = <b>日线级</b>收窄（区间套）。<b>先看外带定大区间</b>，价格进入外带后，<b>用内带收窄确认转折临近</b>——嵌套越窄、标签收窄%越高，转折临近的窗口越被压缩。⚠ 这是「转折临近概率带」，不是精确拐点承诺：历史路径触带 72–86%，但真实 zigzag 转折点落入仅 41–50%（见下方区间套统计）。报价落在重叠区时，结合"底背离雷达"（动能是否衰竭）判断方向。</div>
 </div>
 
 <div class="panel" id="resonance" style="display:none;">
@@ -511,7 +511,7 @@ function latestSignalLine(idx) {
     ' <span style="color:var(--muted-2)">(' + p.ago + '根前)</span>' +
     (p.st != null ? ' 力度' + Math.round(p.st * 100) + '%' : '') +
     (p.grade === "ev_fail" ? ' <span style="color:#e3b341">实证未通过,仅标注</span>' : '') +
-    (lt.on_last_bar ? ' <b style="color:#e3b341">当日新信号</b>' : '');
+    ((lt.just_confirmed || lt.on_last_bar) ? ' <b style="color:#e3b341">最新K线确认</b>' : '');
 }
 
 function renderNextDay() {
@@ -546,6 +546,7 @@ function renderNextDay() {
         : '<span class="dir" style="color:' + col + '">' + (nd.up ? "↑" : "↓") + (nd.up ? "偏多" : "偏空") + '</span>') + '</div>' +
       '<div class="band">' + fmt(nd.lo) + ' ~ ' + fmt(nd.hi) + '</div>' +
       '<div class="sub">带宽 ±' + nd.hwPct.toFixed(2) + '% · 集成分 <b>' + nd.s.toFixed(2) + '</b>' +
+      (nd.ndCov != null ? ' · 次日带历史覆盖 <b>' + (nd.ndCov * 100).toFixed(1) + '%</b>' : '') +
       (nd.resonant ? ' · 共振bias <b style="color:' + (nd.bias >= 0 ? 'var(--up)' : 'var(--down)') + '">' + nd.bias.toFixed(2) + '</b>' : '') + '</div>' +
       (stale
         ? '<div class="sub"><span style="color:#f0524d;font-weight:700">数据滞后 ' + gap + ' 个交易日 · 预测不可用</span></div>'
@@ -558,7 +559,11 @@ function renderNextDay() {
   });
   box.innerHTML = html;
   // 说明文字按当日实时样本动态生成, 避免硬编码数字过时
-  const views = Object.keys(DATA.indices).map(k => nextDayView(DATA.indices[k], ev && ev[k])).filter(Boolean);
+  // 滞后降级(≥2交易日)的市场不计入"可交易/观望"统计, 防把不可用数据算进当日结论
+  const _sg = (window.__fresh && window.__fresh.staleGap) || {};
+  const views = Object.keys(DATA.indices).filter(k => _sg[k] == null)
+    .map(k => nextDayView(DATA.indices[k], ev && ev[k])).filter(Boolean);
+  const freshN = views.length;
   const trades = views.filter(x => x.tier === "trade");
   const watches = views.filter(x => x.tier === "watch");
   const note = el("nextday_note");
@@ -570,24 +575,25 @@ function renderNextDay() {
     if (allNd.length === views.length) {
       const cs = allNd.map(x => x.ndCov);
       const nmin = Math.min(...allNd.map(x => x.ndN || 0));
-      covPhrase = '六市场次日带(√1) holdout 收盘覆盖 <b>' + (Math.min(...cs) * 100).toFixed(1) + '%–' +
+      covPhrase = (freshN === 6 ? '六市场' : freshN + ' 个新鲜市场') + '次日带(√1) holdout 收盘覆盖 <b>' + (Math.min(...cs) * 100).toFixed(1) + '%–' +
         (Math.max(...cs) * 100).toFixed(1) + '%</b>（每市场 n≈' + nmin + '，随每日数据滚动更新）';
     } else {
-      covPhrase = '六市场次日带历史覆盖正在按新口径回测（暂缺，不引用旧数字）';
+      covPhrase = '次日带历史覆盖正在按新口径回测（暂缺，不引用旧数字）';
     }
     // 三档口径与真实数字全部动态生成: 可交易取 res_dir_hit(10日), 观望取 dir_sweep_eff(次日)
     const rng = arr => arr.length
       ? '<b>' + (Math.min(...arr.map(x => x.hit)) * 100).toFixed(1) + '%–' + (Math.max(...arr.map(x => x.hit)) * 100).toFixed(1) + '%</b>（每市场 n=' + Math.min(...arr.map(x => x.n || 0)) + '–' + Math.max(...arr.map(x => x.n || 0)) + '）'
       : '';
+    const staleNote = freshN < 6 ? '（已剔除滞后降级市场，按 ' + freshN + ' 个新鲜市场统计）' : '';
     const tradePhrase = trades.length
-      ? '当日 <b>' + trades.length + '/6</b> 个市场「可交易」（强信号∧共振同向），历史共振样本 10 日同向 ' + rng(trades.filter(x => x.hit != null)) + '。'
+      ? '当日 <b>' + trades.length + '/' + freshN + '</b> 个市场「可交易」（强信号∧共振同向），历史共振样本 10 日同向 ' + rng(trades.filter(x => x.hit != null)) + '。'
       : '当日无市场达到「可交易」（需强信号∧共振同向同时成立）。';
     const watchPhrase = watches.length
-      ? '<b>' + watches.length + '/6</b> 个「观望」（强信号但无共振确认），次日同向 ' + rng(watches.filter(x => x.hit != null)) + '，边际有限。'
+      ? '<b>' + watches.length + '/' + freshN + '</b> 个「观望」（强信号但无共振确认），次日同向 ' + rng(watches.filter(x => x.hit != null)) + '，边际有限。'
       : '无「观望」市场。';
     note.innerHTML = '读法：<b>区间是你明天该接受的波动范围</b>，不是涨跌承诺——' + covPhrase + '。' +
       '<b>三档硬过滤</b>：「可交易」= |集成分|≥0.6 ∧ 共振在场(|bias|≥0.3) ∧ 两者同向；' +
-      '「观望」= 强信号但无共振确认或方向冲突；「不做」= 弱信号。' + tradePhrase + watchPhrase +
+      '「观望」= 强信号但无共振确认或方向冲突；「不做」= 弱信号。' + tradePhrase + watchPhrase + staleNote +
       '命中率均为历史 walk-forward 统计而非承诺；数据滞后 ≥2 个交易日的市场自动降级为不可用。';
   }
 }
@@ -1373,8 +1379,10 @@ function renderResonance(res) {
     '底部共振 ' + act.filter(a => a.type === "L").length + ' 组。</div>';
   const chips = act.length
     ? act.map(a => '<span class="res-active" style="color:' + (a.type === "H" ? "#4fd39a" : "#ff8b86") + '">' +
-        (a.type === "H" ? "▼ 顶部" : "▲ 底部") + '共振 · ' + a.markets.join("+") + ' · ' + a.t1 + '</span>').join("")
-    : '<span style="color:var(--muted-2);font-size:12px;">当前无活跃共振窗口</span>';
+        (a.type === "H" ? "▼ 顶部" : "▲ 底部") + '共振 · ' + a.markets.join("+") + ' · ' + a.t1 +
+        (a.age_days != null ? ' <span style="color:var(--muted-2)">· ' + (a.age_days === 0 ? '当日' : a.age_days + '天前') +
+          (a.weight != null ? ' · 权重' + a.weight.toFixed(2) : '') + '</span>' : '') + '</span>').join("")
+    : '<span style="color:var(--muted-2);font-size:12px;">当前无活跃共振窗口（12 天衰减窗）</span>';
   el("res_active").innerHTML = alertHtml + chips;
 
   // 事件表
@@ -1463,6 +1471,10 @@ function renderPlaybook(res, dvEval) {
   const act = (res && res.active) || [];
   const topAct = act.filter(a => a.type === "H");
   const botAct = act.filter(a => a.type === "L");
+  // 活跃共振簇年龄/衰减说明(与 forecast.res_bias 的 12 天窗同口径, 防"已过去的簇"被当新信号)
+  const ageNote = a => a && a.age_days != null
+    ? '（' + (a.t1 || '') + '，距今 ' + a.age_days + ' 天' + (a.weight != null ? '，权重衰减至 ' + a.weight.toFixed(2) : '') + '）'
+    : '';
   let nDual = 0, nSingle = 0;
   keys.forEach(k => {
     const c = DATA.indices[k].divergence && DATA.indices[k].divergence.combo;
@@ -1489,17 +1501,17 @@ function renderPlaybook(res, dvEval) {
   } else if (topAct.length) {
     mode = "defensive";
     title = "顶部共振活跃 · 减仓防守";
-    why = "全市场 " + topAct.length + " 组顶部共振（历史反转命中 " +
+    why = "全市场 " + topAct.length + " 组顶部共振" + ageNote(topAct[topAct.length - 1]) + "（历史反转命中 " +
       Math.round((res.stats && res.stats.top.hit_rate || 0) * 100) + "%）。全球资金在同一时点见顶，多头需警惕，别追高。";
   } else if (botAct.length && nDual > 0) {
     mode = "attack";
     title = "底部共振 + 双级别底背离 · 最高置信观察";
-    why = "底部共振簇（历史反转命中 " + Math.round((res.stats && res.stats.bottom.hit_rate || 0) * 100) +
+    why = "底部共振簇" + ageNote(botAct[botAct.length - 1]) + "（历史反转命中 " + Math.round((res.stats && res.stats.bottom.hit_rate || 0) * 100) +
       "%）叠加 " + nDual + " 个市场周线+日线同时底背离——择时与动能共振，但你仍需用区间套确认入场价。";
   } else if (botAct.length) {
     mode = "observe";
     title = "底部共振 · 逆向布局观察";
-    why = "底部共振簇已亮（历史反转命中 " + Math.round((res.stats && res.stats.bottom.hit_rate || 0) *
+    why = "底部共振簇" + ageNote(botAct[botAct.length - 1]) + "（历史反转命中 " + Math.round((res.stats && res.stats.bottom.hit_rate || 0) *
       100) + "%），全球同步见底信号。但尚无双级别底背离确认动能，先小仓试探。";
   } else if (nDual > 0) {
     mode = "observe";
@@ -1649,7 +1661,9 @@ function loadAll() {
       const lastDates = ents.map(([, ix]) => ix.last_date);
       const maxLast = lastDates.reduce((a, b) => (a > b ? a : b), "");
       const minLast = lastDates.reduce((a, b) => (a && a < b ? a : b), maxLast);
-      const todayStr = new Date().toISOString().slice(0, 10);
+      // 本地日期(非 UTC): toISOString 在 +08 的 00:00-08:00 会取到昨天, 使滞后告警漏报一天
+      const _now = new Date();
+      const todayStr = _now.getFullYear() + "-" + String(_now.getMonth() + 1).padStart(2, "0") + "-" + String(_now.getDate()).padStart(2, "0");
       // banner 告警: 相对今天 >=3 个交易日(容忍周末/单个假日)
       const stale = ents.filter(([, ix]) => tDays(ix.last_date, todayStr) >= 3);
       // 次日卡降级: 相对基准日(全市场最新交易日) >=2 个交易日

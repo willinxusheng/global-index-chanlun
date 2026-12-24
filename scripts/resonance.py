@@ -24,10 +24,15 @@ from datetime import date
 sys.path.insert(0, "scripts")
 from backtest_skeleton import zigzag_pivots  # noqa: E402
 
-WINDOW_DAYS = 3     # 同向转折 ±3 自然日
+WINDOW_DAYS = 3     # 同向转折 ±3 自然日(聚类窗, 不是活跃窗)
 MIN_MARKETS = 3     # ≥3 市场同向 = 共振
 FWD = 10            # 前瞻收益窗口(交易日)
 ZIG_PCT = 0.03
+# 活跃窗(自然日, 自簇末 pivot 起) 与衰减天数: 必须与 predict.py 的 RES_ACTIVE_DAYS / RES_DECAY 一致。
+# 此前 active 误用 WINDOW_DAYS(3天) → 12-17 底部簇到 12-24(7天) 时面板显示"无活跃共振窗口",
+# 而 forecast.res_bias 仍为 +0.53(12天窗) → 前端自相矛盾(2026-12-24 修复)。
+ACTIVE_DAYS = 12
+DECAY_DAYS = 10
 METHOD = "pivot-cluster resonance v1"
 
 
@@ -133,12 +138,25 @@ def main():
     last_date = max(parse(idx["last_date"]) for idx in payload["indices"].values())
     recent = [evt(c, forward_stats(c, payload, -1 if c["type"] == "H" else 1))
               for c in sorted(res, key=lambda c: c["t0"])[-25:]]
-    active = [evt(c, forward_stats(c, payload, -1 if c["type"] == "H" else 1))
-              for c in res if (last_date - c["t1"]).days <= WINDOW_DAYS]
+
+    def active_evt(c):
+        """活跃共振条目: 与 predict.py res_bias 同口径(12天窗, weight=max(0,1-age/10))。"""
+        d = evt(c, forward_stats(c, payload, -1 if c["type"] == "H" else 1))
+        age = (last_date - c["t1"]).days
+        w = max(0.0, 1.0 - age / DECAY_DAYS)
+        d["age_days"] = age
+        d["weight"] = round(w, 3)
+        d["bias_contrib"] = round((1.0 if c["type"] == "L" else -1.0) * w * min(len(c["markets"]) / 3.0, 1.5), 3)
+        return d
+
+    # weight == 0 (age >= DECAY_DAYS) 时 res_bias 贡献为 0, 不算活跃
+    active = [active_evt(c) for c in res
+              if (last_date - c["t1"]).days <= ACTIVE_DAYS and (last_date - c["t1"]).days < DECAY_DAYS]
 
     out = {"generated_at": payload["generated_at"], "method": METHOD,
            "params": {"window_days": WINDOW_DAYS, "min_markets": MIN_MARKETS,
-                      "fwd": FWD, "zigzag_pct": ZIG_PCT},
+                      "fwd": FWD, "zigzag_pct": ZIG_PCT,
+                      "active_days": ACTIVE_DAYS, "decay_days": DECAY_DAYS},
            "stats": stats,
            "n_clusters": len(clusters), "n_resonance": len(res),
            "events": recent, "active": active}

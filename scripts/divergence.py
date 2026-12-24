@@ -256,12 +256,16 @@ def signal_latest(bars, pts, recent_n=10):
     idxpts = [(date2i[p["d"]], p) for p in pts if p["d"] in date2i]
     recent = [dict(p, ago=n - 1 - i) for i, p in idxpts if 0 <= n - 1 - i < recent_n]
     last = max(idxpts, key=lambda x: x[0]) if idxpts else None
+    # on_last_bar: 分型需右侧 k=PIV_K 根确认(pi <= n-1-k), i==n-1 永不可能 → 恒 False 的死判定。
+    # just_confirmed: "刚被最新K线确认的信号"(ago <= PIV_K), 才是每日更新该突出的"新信号"。
     return {
         "as_of": bars[-1][0],
         "recent": recent,
         "last": dict(last[1], ago=n - 1 - last[0]) if last else None,
         "bars_since_last": (n - 1 - last[0]) if last else None,
+        "confirm_lag": PIV_K,
         "on_last_bar": any(i == n - 1 for i, _ in idxpts),
+        "just_confirmed": any(n - 1 - i <= PIV_K for i, _ in idxpts),
     }
 
 
@@ -360,6 +364,51 @@ def backtest_top(bars, fwd):
             "mean_fwd_pct": round(sig[2] / sig[1] * 100, 3)}
 
 
+def backtest_b1(bars, fwd):
+    """一买(1B)子策略回测: 以 pi+PIV_K 根(右侧分型确认完成日)收盘入场, 持有 fwd 日。
+    禁 look-ahead: 入场时刻用 bars[:t+1] 重算, 确认该 1B 信号当时已存在(不能事后补画)。
+    对比全样本基线(同持有期): 胜率 / 均值收益 / 期间最大回撤。样本量小(n≈9-17/市场), 如实标注。"""
+    n = len(bars)
+    d2i = {b[0]: i for i, b in enumerate(bars)}
+    b1 = [p for p in trade_signals(bars) if p["lvl"] == "1B"]
+    sig = []
+    for p in b1:
+        pi = d2i.get(p["d"])
+        if pi is None:
+            continue
+        t = pi + PIV_K
+        if t + fwd >= n:
+            continue
+        if not any(q["lvl"] == "1B" and q["d"] == p["d"] for q in trade_signals(bars[:t + 1])):
+            continue
+        c0 = bars[t][2]
+        r = bars[t + fwd][2] / c0 - 1
+        mn = min(bars[j][2] for j in range(t + 1, t + fwd + 1))
+        if math.isfinite(r):
+            sig.append((r, mn / c0 - 1))
+    base = []
+    for t in range(60, n - fwd):
+        c0 = bars[t][2]
+        r = bars[t + fwd][2] / c0 - 1
+        mn = min(bars[j][2] for j in range(t + 1, t + fwd + 1))
+        if math.isfinite(r):
+            base.append((r, mn / c0 - 1))
+    if len(sig) < 3 or len(base) < 30:
+        return None
+
+    def st(arr):
+        m = len(arr)
+        return {"n": m,
+                "hit_rate": round(sum(1 for r, _ in arr if r > 0) / m, 4),
+                "mean_fwd_pct": round(sum(r for r, _ in arr) / m * 100, 3),
+                "mean_maxdd_pct": round(sum(d for _, d in arr) / m * 100, 3)}
+
+    s, b = st(sig), st(base)
+    return {"fwd": fwd, "sig": s, "base": b,
+            "hit_gain_pp": round((s["hit_rate"] - b["hit_rate"]) * 100, 2),
+            "mean_gain_pp": round(s["mean_fwd_pct"] - b["mean_fwd_pct"], 3)}
+
+
 def g10_check(idx, ev):
     d = idx.get("divergence")
     if not d:
@@ -410,6 +459,8 @@ def main():
         ev20 = backtest(bars, FWD_LONG)
         top10 = backtest_top(bars, FWD)
         top20 = backtest_top(bars, FWD_LONG)
+        b1_10 = backtest_b1(bars, FWD)
+        b1_20 = backtest_b1(bars, FWD_LONG)
         ok = g10_check(idx, ev10)
         print("  %s %s: G10 | D=%s(%.2f) W=%s(%.2f) → %s/%s" % (
             "✅" if ok else "❌", key, d["type"], d["strength"],
@@ -431,8 +482,16 @@ def main():
                 top10["sig_samples"], top10["sig_hit_rate"] * 100, top10["base_hit_rate"] * 100,
                 top10["gain_pp"], top10["mean_fwd_pct"], top20["sig_samples"],
                 top20["sig_hit_rate"] * 100, top20["base_hit_rate"] * 100, top20["gain_pp"]))
+        if b1_10 and b1_20:
+            print("     一买(1B)子策略: h=10 n=%d 胜率 %.0f%% vs 基线 %.0f%% 均值%+.2f%% vs %+.2f%% | h=20 n=%d 胜率 %.1f%% vs %.1f%% 均值%+.2f%% vs %+.2f%% 回撤%.2f%% vs %.2f%%" % (
+                b1_10["sig"]["n"], b1_10["sig"]["hit_rate"] * 100, b1_10["base"]["hit_rate"] * 100,
+                b1_10["sig"]["mean_fwd_pct"], b1_10["base"]["mean_fwd_pct"],
+                b1_20["sig"]["n"], b1_20["sig"]["hit_rate"] * 100, b1_20["base"]["hit_rate"] * 100,
+                b1_20["sig"]["mean_fwd_pct"], b1_20["base"]["mean_fwd_pct"],
+                b1_20["sig"]["mean_maxdd_pct"], b1_20["base"]["mean_maxdd_pct"]))
         evals[key] = {"h10": ev10, "h20": ev20,
                       "top": {"h10": top10, "h20": top20},
+                      "b1_strategy": {"h10": b1_10, "h20": b1_20},
                       "signal_counts": {lv: sum(1 for p in sig_pts if p["lvl"] == lv)
                                         for lv in LEVELS}}
         if not ok:
@@ -454,7 +513,8 @@ def main():
         "baseline": "同期全样本上涨比例; 分档dual/donly/wonly; 一卖复核用同期看跌比例",
         "signal_system": {"levels": {k: v[0] for k, v in LEVELS.items()}, "grades": GRADE,
                           "note": "六类齐全(一/二/三买 + 一/二/三卖); 中枢用已完成分型不含当前点; 仅1B有正向walk-forward证据"},
-        "honesty": "双级别共振样本量偏小(n≈24), 命中率为历史统计非承诺; 顶背离经walk-forward复核, 看跌命中率不优于基线, 一卖标注但不得作买卖依据",
+        "honesty": "双级别共振样本量偏小(n≈24), 命中率为历史统计非承诺; 顶背离经walk-forward复核, 看跌命中率不优于基线, 一卖标注但不得作买卖依据; "
+                   "一买(1B)子策略回测: 确认日收盘入场持有10/20日, 样本量小(n≈9-17/市场), 均值/回撤已落盘 b1_strategy, 仅作期望值参考",
     }
     if fatal:
         print("REAL_EXIT=1 背离契约/样本未达标, 不改写 indices.json")
