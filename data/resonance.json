@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-25T10:44:40+08:00",
+ "generated_at": "2026-12-25T18:40:20+08:00",
  "method": "pivot-cluster resonance v1",
  "params": {
   "window_days": 3,
@@ -13,20 +13,20 @@
   "top": {
    "clusters": 61,
    "isolated": 116,
-   "hit_rate": 0.8688,
+   "hit_rate": 0.8694,
    "isolated_hit_rate": 0.7672,
-   "fwd_mean": -0.038903,
+   "fwd_mean": -0.038779,
    "isolated_fwd_mean": -0.02066,
-   "gain_pct": 10.15
+   "gain_pct": 10.21
   },
   "bottom": {
    "clusters": 70,
    "isolated": 102,
    "hit_rate": 0.9151,
-   "isolated_hit_rate": 0.802,
+   "isolated_hit_rate": 0.8039,
    "fwd_mean": 0.052508,
-   "isolated_fwd_mean": 0.025595,
-   "gain_pct": 11.31
+   "isolated_fwd_mean": 0.025801,
+   "gain_pct": 11.12
   }
  },
  "n_clusters": 491,
@@ -352,10 +352,11 @@
     "ks11",
     "n225",
     "ndx",
+    "sh",
     "spx"
    ],
-   "size": 5,
-   "fwd_mean": -4.35,
+   "size": 6,
+   "fwd_mean": -3.81,
    "hit": true
   },
   {
@@ -383,9 +384,15 @@
     "spx"
    ],
    "size": 4,
-   "age_days": 7,
-   "weight": 0.3,
-   "bias_contrib": 0.4
+   "age_days": 8,
+   "weight": 0.2,
+   "bias_contrib": 0.267,
+   "bias_by_market": {
+    "hsi": 0.4,
+    "ks11": 0.4,
+    "ndx": 0.4,
+    "spx": 0.4
+   }
   }
  ]
 }
