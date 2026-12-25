@@ -220,7 +220,7 @@ K 线 6/6 OHLC 合法（`high≥max(o,c) ∧ low≤min(o,c)`）、无重复/乱�
 
 | # | Bug | 修复 |
 | --- | --- | --- |
-| **P0** | 共振偏斜口径不同步（12-24 修复的同类残留）：`resonance.py` active 用全市场 `max(last_date)` 算 age/weight/bias_contrib，而 `predict.res_bias` 用各市场自己的末日期。模拟 spx/ndx 停 12-23 时，面板 `0.40`、次日卡 `0.533`，且"共振在场"判定跟着分裂 | active 新增 `bias_by_market`（直接取 `forecast.res_bias` 权威值），前端 chip / playbook 显示逐市场偏斜范围；`resonance.py` 新增硬门禁：用 `predict.resonance_clusters` + `res_bias` 按各市场末日期独立复算，与 `forecast.res_bias` 不一致即 `REAL_EXIT=1`（故障注入 0.999 已实证拦截）；常量 `ACTIVE_DAYS/DECAY_DAYS` 与 predict 断言对齐 |
+| **P0** | 共振偏斜口径不同步（12-24 修复的同类残留）：`resonance.py` active 用全市场 `max(last_date)` 算 age/weight/bias_contrib，而 `predict.res_bias` 用各市场自己的末日期。模拟 spx/ndx 停 12-23 时，面板 `0.40`、次日卡 `0.533`，且"共振在场"判定跟着分裂 | active 新增 `bias_by_market`（直接取 `forecast.res_bias` 权威值），前端 chip / playbook 只显示逐市场偏斜范围、不再并列全市场基准 `weight`（两者在末日期不同步时会出现 0.20 vs 0.40 的假矛盾）；`resonance.py` 新增硬门禁：用 `predict.resonance_clusters` + `res_bias` 按各市场末日期独立复算，与 `forecast.res_bias` 不一致即 `REAL_EXIT=1`（故障注入 0.999 已实证拦截）；常量 `ACTIVE_DAYS/DECAY_DAYS` 与 predict 断言对齐 |
 | **P1** | 底部"四条铁律"/决策规则表/区间套收窄比是**硬编码历史快照**，随每日 CI 滚动已失真且方向反了：原文"标普 +16.6pp、日经 +0.4pp"实为 +10.6pp / −2.0pp；"共振期覆盖 83% vs 87%"被当日 ablation 实测否证（−0.3~+1.2pp，共振期并未更易穿破）；"收窄 33–36% / 转折落入 35–46%"实为 20.0–28.7% / 41.4–50.3% | 全部改为从 `res.stats` / `forecast_eval` / `divergence_eval` / `nested_eval` 动态生成；③ 结论依据换成真实证据（共振簇前瞻 10 日绝对涨跌 3.9–5.3% vs 孤立 2.1–2.6%），保留"降仓/放宽止损"建议但不再声称覆盖下降；规则表反转命中率与双级别样本 n 同步动态化 |
 | **P2** | 说明文字把"方向冲突"归入观望，统计却只数 `tier==='watch'` | 计数纳入 conflict 并注明"其中 N 个方向冲突不套命中率" |
 | **P2** | 前端 `nextDayView` 与 `renderMetrics` **各写死 0.4 系数**算 sEff，与后端 `RES_SKEW` 三处耦合，改系数必漂移 | 统一为 `sEffOf(fc)` 读 `forecast_meta.res_skew`（predict.py 已写入），旧数据无字段时回退 0.4 |

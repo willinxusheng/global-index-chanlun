@@ -1390,8 +1390,9 @@ function renderResonance(res) {
   let alertHtml = '<div class="res-alert">当前活跃共振：' +
     (topAct.length ? '<b>顶部共振 ' + topAct.length + ' 组</b> — 多头需警惕；' : '无顶部共振；') +
     '底部共振 ' + act.filter(a => a.type === "L").length + ' 组。</div>';
-  // 偏斜用逐市场权威值(CI 从 forecast.res_bias 写入): 跨市场末日期不同步时各市场衰减不同,
-  // 只显示全市场基准的 weight/bias_contrib 会与次日卡自相矛盾(2026-12-25 修复)。
+  // 偏斜只显示逐市场权威值(CI 从 forecast.res_bias 写入): 跨市场末日期不同步时各市场衰减不同,
+  // 全市场基准 weight(按 max last_date 算)与逐市场偏斜并列会显示"权重0.20 / 偏斜0.40"看似算错,
+  // 故前端不展示 weight(仍留在 JSON 供审计), 统一以 bias_by_market 为准(2026-12-25 二次收敛)。
   const bmPhrase = a => {
     const vs = Object.values((a && a.bias_by_market) || {}).filter(v => v != null);
     if (!vs.length) return (a && a.bias_contrib != null) ? ' · 偏斜' + a.bias_contrib.toFixed(2) : '';
@@ -1402,7 +1403,7 @@ function renderResonance(res) {
     ? act.map(a => '<span class="res-active" style="color:' + (a.type === "H" ? "#4fd39a" : "#ff8b86") + '">' +
         (a.type === "H" ? "▼ 顶部" : "▲ 底部") + '共振 · ' + a.markets.join("+") + ' · ' + a.t1 +
         (a.age_days != null ? ' <span style="color:var(--muted-2)">· ' + (a.age_days === 0 ? '当日' : a.age_days + '天前') +
-          (a.weight != null ? ' · 权重' + a.weight.toFixed(2) : '') + bmPhrase(a) + '</span>' : '') + '</span>').join("")
+          bmPhrase(a) + '</span>' : '') + '</span>').join("")
     : '<span style="color:var(--muted-2);font-size:12px;">当前无活跃共振窗口（12 天衰减窗）</span>';
   el("res_active").innerHTML = alertHtml + chips;
 
@@ -1498,8 +1499,7 @@ function renderPlaybook(res, dvEval) {
     const vs = Object.values(a.bias_by_market || {}).filter(v => v != null);
     const lo = vs.length ? Math.min.apply(null, vs) : null, hi = vs.length ? Math.max.apply(null, vs) : null;
     const bm = lo == null ? '' : '，逐市场偏斜' + (hi - lo < 0.005 ? lo.toFixed(2) : lo.toFixed(2) + '~' + hi.toFixed(2));
-    return '（' + (a.t1 || '') + '，距今 ' + a.age_days + ' 天' +
-      (a.weight != null ? '，权重衰减至 ' + a.weight.toFixed(2) : '') + bm + '）';
+    return '（' + (a.t1 || '') + '，距今 ' + a.age_days + ' 天' + bm + '）';
   };
   let nDual = 0, nSingle = 0;
   keys.forEach(k => {
