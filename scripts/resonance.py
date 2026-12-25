@@ -23,6 +23,7 @@ from datetime import date
 
 sys.path.insert(0, "scripts")
 from backtest_skeleton import zigzag_pivots  # noqa: E402
+from predict import RES_ACTIVE_DAYS, RES_DECAY, res_bias, resonance_clusters  # noqa: E402
 
 WINDOW_DAYS = 3     # 同向转折 ±3 自然日(聚类窗, 不是活跃窗)
 MIN_MARKETS = 3     # ≥3 市场同向 = 共振
@@ -33,6 +34,8 @@ ZIG_PCT = 0.03
 # 而 forecast.res_bias 仍为 +0.53(12天窗) → 前端自相矛盾(2026-12-24 修复)。
 ACTIVE_DAYS = 12
 DECAY_DAYS = 10
+assert ACTIVE_DAYS == RES_ACTIVE_DAYS and DECAY_DAYS == RES_DECAY, \
+    "活跃窗/衰减天数必须与 predict.py 一致"  # 常量漂移直接崩, 不静默出矛盾数据
 METHOD = "pivot-cluster resonance v1"
 
 
@@ -139,19 +142,49 @@ def main():
     recent = [evt(c, forward_stats(c, payload, -1 if c["type"] == "H" else 1))
               for c in sorted(res, key=lambda c: c["t0"])[-25:]]
 
+    # [P0 口径门禁 2026-12-25] 逐市场核对 predict.py 写入的 forecast.res_bias 与
+    # 用同一共振簇 + 同一公式、按"该市场自己的末日期"独立复算的值一致。
+    # 根因: active 原用全市场 max(last_date) 算 age/weight/bias_contrib, 而 predict.res_bias
+    # 用各市场自己的 last_date; 跨市场末日期不同步时(如美股停 12-23、亚股到 12-24)
+    # 面板隐含权重 0.30, 滞后市场却按 age=6 得 bias 0.533 -> "共振在场"判定与展示打架。
+    # 这是 12-24 修的"活跃窗口径不一致"的同类残留, 故用硬门禁防再次漂移。
+    res_map = resonance_clusters(payload)
+    drift = []
+    for k, idx in payload["indices"].items():
+        got = (idx.get("forecast") or {}).get("res_bias")
+        want = round(res_bias(res_map.get(k), idx["last_date"]), 3)
+        if got is None or abs(got - want) > 0.002:
+            drift.append("%s forecast=%s 独立复算=%s" % (k, got, want))
+    if drift:
+        print("  ❌ 共振偏斜口径漂移: " + "; ".join(drift))
+        print("REAL_EXIT=1 共振口径与 predict.py 不一致")
+        sys.exit(1)
+    print("  ✅ 共振偏斜口径门禁: %d/%d 市场 forecast.res_bias 与独立复算一致"
+          % (len(payload["indices"]), len(payload["indices"])))
+
     def active_evt(c):
-        """活跃共振条目: 与 predict.py res_bias 同口径(12天窗, weight=max(0,1-age/10))。"""
+        """活跃共振条目: 与 predict.py res_bias 同口径(12天窗, weight=max(0,1-age/10))。
+        bias_by_market 取 predict.py 已写入的逐市场权威值, 消除跨市场末日期不同步时的数值矛盾。"""
         d = evt(c, forward_stats(c, payload, -1 if c["type"] == "H" else 1))
         age = (last_date - c["t1"]).days
         w = max(0.0, 1.0 - age / DECAY_DAYS)
         d["age_days"] = age
         d["weight"] = round(w, 3)
         d["bias_contrib"] = round((1.0 if c["type"] == "L" else -1.0) * w * min(len(c["markets"]) / 3.0, 1.5), 3)
+        d["bias_by_market"] = {
+            m: ((payload["indices"].get(m) or {}).get("forecast") or {}).get("res_bias")
+            for m in c["markets"]
+        }
         return d
 
     # weight == 0 (age >= DECAY_DAYS) 时 res_bias 贡献为 0, 不算活跃
     active = [active_evt(c) for c in res
               if (last_date - c["t1"]).days <= ACTIVE_DAYS and (last_date - c["t1"]).days < DECAY_DAYS]
+    miss = [(a["t1"], m) for a in active for m, v in a["bias_by_market"].items() if v is None]
+    if miss:
+        print("  ❌ 活跃共振成员缺 forecast.res_bias: " + str(miss))
+        print("REAL_EXIT=1 共振面板无法与次日卡对齐")
+        sys.exit(1)
 
     out = {"generated_at": payload["generated_at"], "method": METHOD,
            "params": {"window_days": WINDOW_DAYS, "min_markets": MIN_MARKETS,

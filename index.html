@@ -454,6 +454,15 @@ function sparkline(bars, up) {
     '<polyline points="' + pts + '" fill="none" stroke="' + col + '" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>';
 }
 
+// 共振偏斜系数统一取 CI 写入的权威值(predict.py RES_SKEW -> forecast_meta.res_skew),
+// 防前端硬编码与后端常量漂移: 此前 nextDayView 与 renderMetrics 各写死 0.4, 是三处耦合隐患。
+// 旧数据无该字段时回退 0.4(与历史口径一致), 不编造数字。
+function sEffOf(fc) {
+  const sk = (DATA && DATA.forecast_meta && DATA.forecast_meta.res_skew != null)
+    ? DATA.forecast_meta.res_skew : 0.4;
+  return Math.max(-1.3, Math.min(1.3, (fc.ensemble_score || 0) + sk * (fc.res_bias || 0)));
+}
+
 function nextDayView(idx, cov) {
   // 次日视角: 与 10 日带同口径缩放 —— hw(1日) = k * σ * √1, k 已由 10 日 85% 覆盖校准
   // 命中率口径必须与"方向"完全一致: 方向用 sEff(含共振偏斜), 故命中率取 dir_sweep_eff;
@@ -462,7 +471,7 @@ function nextDayView(idx, cov) {
   if (!fc || fc.ewma_sigma_pct == null || fc.k_vol == null) return null;
   const close = last[2];
   const sgPx = fc.ewma_sigma_pct / 100 * close;                       // 日波动(价格单位)
-  const sEff = Math.max(-1.3, Math.min(1.3, (fc.ensemble_score || 0) + 0.4 * (fc.res_bias || 0)));
+  const sEff = sEffOf(fc);
   const hw = fc.k_vol * sgPx;
   const strong = Math.abs(sEff) >= 0.6;
   const bias = fc.res_bias || 0;
@@ -565,7 +574,8 @@ function renderNextDay() {
     .map(k => nextDayView(DATA.indices[k], ev && ev[k])).filter(Boolean);
   const freshN = views.length;
   const trades = views.filter(x => x.tier === "trade");
-  const watches = views.filter(x => x.tier === "watch");
+  // 文案已把"方向冲突"归入观望, 统计口径必须同步(此前只算 watch, 数字与文案不符)
+  const watches = views.filter(x => x.tier === "watch" || x.tier === "conflict");
   const note = el("nextday_note");
   if (note && views.length) {
     // 次日带覆盖/样本量从 eval 的真实 holdout 回测动态读取(不再硬编码过时数字);
@@ -588,8 +598,11 @@ function renderNextDay() {
     const tradePhrase = trades.length
       ? '当日 <b>' + trades.length + '/' + freshN + '</b> 个市场「可交易」（强信号∧共振同向），历史共振样本 10 日同向 ' + rng(trades.filter(x => x.hit != null)) + '。'
       : '当日无市场达到「可交易」（需强信号∧共振同向同时成立）。';
+    const nConflict = watches.filter(x => x.tier === "conflict").length;
     const watchPhrase = watches.length
-      ? '<b>' + watches.length + '/' + freshN + '</b> 个「观望」（强信号但无共振确认），次日同向 ' + rng(watches.filter(x => x.hit != null)) + '，边际有限。'
+      ? '<b>' + watches.length + '/' + freshN + '</b> 个「观望」（强信号但无共振确认' +
+        (nConflict ? '，其中 ' + nConflict + ' 个方向冲突不套命中率' : '') + '），次日同向 ' +
+        rng(watches.filter(x => x.hit != null)) + '，边际有限。'
       : '无「观望」市场。';
     note.innerHTML = '读法：<b>区间是你明天该接受的波动范围</b>，不是涨跌承诺——' + covPhrase + '。' +
       '<b>三档硬过滤</b>：「可交易」= |集成分|≥0.6 ∧ 共振在场(|bias|≥0.3) ∧ 两者同向；' +
@@ -666,7 +679,7 @@ function renderMeta() {
       '<span class="tnum" style="font-size:11px;">' + fmt(fc.band[0]) + '~' + fmt(fc.band[1]) + '</span>';
     if (cov) {
       // 只在"当前就是强信号"时展示该命中率: 它是 |sEff|>=0.6 条件样本的统计, 弱信号套用属误导
-      const sEffNow = Math.max(-1.3, Math.min(1.3, (fc.ensemble_score || 0) + 0.4 * (fc.res_bias || 0)));
+      const sEffNow = sEffOf(fc);
       const dh = Math.abs(sEffNow) >= 0.6
         ? (cov.dir_sweep_eff ? cov.dir_sweep_eff["1"] : (cov.dir_sweep ? cov.dir_sweep["1"] : null))
         : null;
@@ -1377,11 +1390,19 @@ function renderResonance(res) {
   let alertHtml = '<div class="res-alert">当前活跃共振：' +
     (topAct.length ? '<b>顶部共振 ' + topAct.length + ' 组</b> — 多头需警惕；' : '无顶部共振；') +
     '底部共振 ' + act.filter(a => a.type === "L").length + ' 组。</div>';
+  // 偏斜用逐市场权威值(CI 从 forecast.res_bias 写入): 跨市场末日期不同步时各市场衰减不同,
+  // 只显示全市场基准的 weight/bias_contrib 会与次日卡自相矛盾(2026-12-25 修复)。
+  const bmPhrase = a => {
+    const vs = Object.values((a && a.bias_by_market) || {}).filter(v => v != null);
+    if (!vs.length) return (a && a.bias_contrib != null) ? ' · 偏斜' + a.bias_contrib.toFixed(2) : '';
+    const lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs);
+    return ' · 偏斜' + (hi - lo < 0.005 ? lo.toFixed(2) : lo.toFixed(2) + '~' + hi.toFixed(2));
+  };
   const chips = act.length
     ? act.map(a => '<span class="res-active" style="color:' + (a.type === "H" ? "#4fd39a" : "#ff8b86") + '">' +
         (a.type === "H" ? "▼ 顶部" : "▲ 底部") + '共振 · ' + a.markets.join("+") + ' · ' + a.t1 +
         (a.age_days != null ? ' <span style="color:var(--muted-2)">· ' + (a.age_days === 0 ? '当日' : a.age_days + '天前') +
-          (a.weight != null ? ' · 权重' + a.weight.toFixed(2) : '') + '</span>' : '') + '</span>').join("")
+          (a.weight != null ? ' · 权重' + a.weight.toFixed(2) : '') + bmPhrase(a) + '</span>' : '') + '</span>').join("")
     : '<span style="color:var(--muted-2);font-size:12px;">当前无活跃共振窗口（12 天衰减窗）</span>';
   el("res_active").innerHTML = alertHtml + chips;
 
@@ -1472,9 +1493,14 @@ function renderPlaybook(res, dvEval) {
   const topAct = act.filter(a => a.type === "H");
   const botAct = act.filter(a => a.type === "L");
   // 活跃共振簇年龄/衰减说明(与 forecast.res_bias 的 12 天窗同口径, 防"已过去的簇"被当新信号)
-  const ageNote = a => a && a.age_days != null
-    ? '（' + (a.t1 || '') + '，距今 ' + a.age_days + ' 天' + (a.weight != null ? '，权重衰减至 ' + a.weight.toFixed(2) : '') + '）'
-    : '';
+  const ageNote = a => {
+    if (!a || a.age_days == null) return '';
+    const vs = Object.values(a.bias_by_market || {}).filter(v => v != null);
+    const lo = vs.length ? Math.min.apply(null, vs) : null, hi = vs.length ? Math.max.apply(null, vs) : null;
+    const bm = lo == null ? '' : '，逐市场偏斜' + (hi - lo < 0.005 ? lo.toFixed(2) : lo.toFixed(2) + '~' + hi.toFixed(2));
+    return '（' + (a.t1 || '') + '，距今 ' + a.age_days + ' 天' +
+      (a.weight != null ? '，权重衰减至 ' + a.weight.toFixed(2) : '') + bm + '）';
+  };
   let nDual = 0, nSingle = 0;
   keys.forEach(k => {
     const c = DATA.indices[k].divergence && DATA.indices[k].divergence.combo;
@@ -1541,10 +1567,13 @@ function renderPlaybook(res, dvEval) {
     const nsCur = window.__nsEval && window.__nsEval[CUR] && window.__nsEval[CUR].nested;
     const stat = nsCur ? (' · 历史路径触带 ' + Math.round((nsCur.hit_rate || 0) * 100) + '% / 真实转折落入仅 ' +
       Math.round((nsCur.pivot_hit_rate || 0) * 100) + '%') : '';
+    // 收窄比取当日 nested_eval 真值(原硬编码 33–36% 已随数据滚动失真)
+    const shrCur = window.__nsEval && window.__nsEval[CUR] ? window.__nsEval[CUR].shrink_ratio : null;
+    const shrCurTxt = shrCur != null ? ' · 嵌套后比单带收窄约 ' + (shrCur * 100).toFixed(0) + '%' : '';
     nestLine = '<div class="pb-why" style="margin:10px 0 0;">当前市场 <b style="color:var(--violet)">' +
       DATA.indices[CUR].market + '</b> 区间套 <b style="color:var(--violet)">' + (curNested.level || "W") +
       ' 带</b>：转折观察窗 <b style="color:var(--violet)">' + lo + '–' + hi + '</b>（约 ' + curNested.window_days +
-      ' 个交易日）· 嵌套后比单带收窄约 33–36%' + stat + '。价格进入此带再看日线窄带与底背离确认；窄带是入场点不是保险箱，止损照设。</div>';
+      ' 个交易日）' + shrCurTxt + stat + '。价格进入此带再看日线窄带与底背离确认；窄带是入场点不是保险箱，止损照设。</div>';
   }
   // 单源降级风险提示(BUG-4 显式标记)
   if (DATA.indices[CUR] && DATA.indices[CUR].single_source) {
@@ -1562,11 +1591,17 @@ function renderPlaybook(res, dvEval) {
     '</div>';
 
   // —— 常驻决策规则表 ——
+  // 百分比全部取当日 CI 回测真值(res.stats / dvEval / nsEval / eval), 不硬编码历史数字
+  const pct = (v, d) => v == null ? "—" : (v * 100).toFixed(d == null ? 1 : d) + "%";
+  const topHit = res && res.stats && res.stats.top ? pct(res.stats.top.hit_rate, 1) : "—";
+  const botHit = res && res.stats && res.stats.bottom ? pct(res.stats.bottom.hit_rate, 1) : "—";
+  const dualN = dvEval ? Object.keys(dvEval).reduce((s, k) =>
+    s + ((dvEval[k].h10 || {}).dual_samples || 0), 0) : 0;
   const rules = [
-    ["顶部共振簇 + 价格触及区间套上沿", "全球同步见顶（86.6%反转）→ 减仓防守，别追高"],
-    ["底部共振簇 + 你关注市场底背离亮起", "全球同步见底（91.3%反转）→ 进入逆向观察，准备买入"],
+    ["顶部共振簇 + 价格触及区间套上沿", "全球同步见顶（历史反转 " + topHit + "）→ 减仓防守，别追高"],
+    ["底部共振簇 + 你关注市场底背离亮起", "全球同步见底（历史反转 " + botHit + "）→ 进入逆向观察，准备买入"],
     ["底背离 + 价格进入 W⊃D 收窄窄带", "动能衰竭 + 位置到位 → 轻仓试探，止损设窄带下沿"],
-    ["双级别（周+日）同时底背离", "最高置信（但 n≈24 样本小）→ 加到正常仓位，不重仓"],
+    ["双级别（周+日）同时底背离", "最高置信（但当日双级别样本 n=" + dualN + " 偏小）→ 加到正常仓位，不重仓"],
     ["仅日线底背离、周线 none", "小级别反弹、大级别未确认 → 只试探、不加仓"],
     ["无共振 + 无背离", "噪音市场 → 空仓等待，看板无信号就是让你别动"]
   ];
@@ -1575,12 +1610,55 @@ function renderPlaybook(res, dvEval) {
     rules.map(r => "<tr><td class='sig'>" + r[0] + "</td><td class='act'>" + r[1] + "</td></tr>").join("") +
     "</tbody>";
 
+  // —— 四条铁律: 数字全部由当日 CI 回测真值动态生成 ——
+  // 根因(2026-12-25): 原文案把历史快照写死(+16.6pp / 83% vs 87% / 35–46%), 随每日数据滚动已失真,
+  // 且③"共振期更易穿破"被当日 ablation 实测否证(覆盖反而 +0.0~+0.8pp), 属误导性结论, 一并纠正。
+  const _ev = window.__eval || {}, _ns = window.__nsEval || {}, _dv = dvEval || {};
+  const NM = { sh: '上证', hsi: '恒生', spx: '标普', ndx: '纳指', ks11: '韩国', n225: '日经' };
+  const rngPct = (arr, mul) => {
+    const v = arr.filter(x => x != null);
+    if (!v.length) return null;
+    const lo = Math.min.apply(null, v) * (mul || 1), hi = Math.max.apply(null, v) * (mul || 1);
+    return lo.toFixed(1) + '%–' + hi.toFixed(1) + '%';
+  };
+  // ① 方向命中
+  const dirTxt = rngPct(Object.keys(_ev).map(k => _ev[k].all_dir_hit), 100) || '待测';
+  // ② 底背离 h20 增益(pp), 取最高两名与最低一名
+  const gains = Object.keys(_dv).filter(k => (_dv[k].h20 || {}).gain_pp != null)
+    .map(k => ({ k: k, g: _dv[k].h20.gain_pp })).sort((a, b) => b.g - a.g);
+  const gTxt = x => (NM[x.k] || x.k) + '(' + (x.g >= 0 ? '+' : '') + x.g.toFixed(1) + 'pp)';
+  const gainTxt = gains.length
+    ? '底背离在' + gains.slice(0, 2).map(gTxt).join('、') + '有真实增益，' +
+      (gains[gains.length - 1].g < 0 ? '在' + gTxt(gains[gains.length - 1]) + '反而跑输基线' : '在' + gTxt(gains[gains.length - 1]) + '增益最小') +
+      '，别见「底背离」三个字就买。'
+    : '底背离增益正在按新口径回测（暂缺，不引用旧数字）。';
+  // ③ 共振: 当日 ablation 覆盖差 + 共振簇前瞻波动(不预设"更易穿破"结论)
+  const diffs = Object.keys(_ev).filter(k => _ev[k].ablation_no_res_coverage != null)
+    .map(k => (_ev[k].coverage - _ev[k].ablation_no_res_coverage) * 100);
+  const diffTxt = diffs.length
+    ? (Math.min.apply(null, diffs)).toFixed(1) + '~' + (Math.max.apply(null, diffs)).toFixed(1) + 'pp'
+    : null;
+  const st = (res && res.stats) || {}, tp = st.top || {}, bt = st.bottom || {};
+  const clAbs = (tp.fwd_mean != null && bt.fwd_mean != null)
+    ? rngPct([Math.abs(tp.fwd_mean), Math.abs(bt.fwd_mean)], 100) : null;
+  const isoAbs = (tp.isolated_fwd_mean != null && bt.isolated_fwd_mean != null)
+    ? rngPct([Math.abs(tp.isolated_fwd_mean), Math.abs(bt.isolated_fwd_mean)], 100) : null;
+  const resTxt = '当日共振消融后带覆盖差 ' + (diffTxt || '待测') +
+    (clAbs && isoAbs ? '，共振簇前瞻10日绝对涨跌 ' + clAbs + ' 仍明显高于孤立 ' + isoAbs : '') +
+    '——共振是波动放大而非方向更准，仍应降仓、放宽止损，不加杠杆。';
+  // ④ 区间套: 收窄比 / 路径触带 / 真实转折落入
+  const shrTxt = rngPct(Object.keys(_ns).map(k => _ns[k].shrink_ratio), 100);
+  const touchTxt = rngPct(Object.keys(_ns).map(k => (_ns[k].nested || {}).hit_rate), 100);
+  const pivTxt = rngPct(Object.keys(_ns).map(k => (_ns[k].nested || {}).pivot_hit_rate), 100);
+  const nestTxt = '所谓「收窄 ' + (shrTxt || '待测') + '」是路径触带率（价格进盒子 ' + (touchTxt || '待测') +
+    '），真实 zigzag 转折落入率仅约 ' + (pivTxt || '待测') + '——别把触带当转折。';
   el("pb_caution").innerHTML =
-    "<b>四条铁律</b>　① <b>别拿它猜方向</b>：全市场方向命中仅 44–56%，就是抛硬币——看板给的是概率区间、位置与动能，方向由你逆向判断。" +
-    "② <b>市场区别对待</b>：底背离在标普(+16.6pp)、韩国(+11.2pp)有真实增益，在日经(+0.4pp)等于没有，别见\"底背离\"三个字就买。" +
-    "③ <b>共振≠更准，而是波动更大</b>：共振活跃期 band 反而更易穿破（覆盖 83% vs 无共振 87%），共振期应降仓、放宽止损，而非加杠杆。" +
-    "④ <b>区间套是位置不是保证</b>：所谓\"收窄33–36%\"是路径触带率（价格进盒子），真实 zigzag 转折落入率仅约 35–46%——别把触带当转折。" +
-    "　本面板为统计研究用途，不构成投资建议。";
+    '<b>四条铁律</b>　① <b>别拿它猜方向</b>：全市场方向命中仅 ' + dirTxt +
+    '，就是抛硬币——看板给的是概率区间、位置与动能，方向由你逆向判断。' +
+    '② <b>市场区别对待</b>：' + gainTxt +
+    '③ <b>共振≠更准，而是波动更大</b>：' + resTxt +
+    '④ <b>区间套是位置不是保证</b>：' + nestTxt +
+    '　本面板为统计研究用途，不构成投资建议。';
 }
 
 function renderGlobalStats(res, ev) {
