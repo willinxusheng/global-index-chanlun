@@ -91,17 +91,17 @@
  },
  "n225": {
   "nested": {
-   "steps": 1220,
-   "emitted": 1220,
-   "hit_rate": 0.7762,
-   "pivot_hit_rate": 0.4598,
+   "steps": 1221,
+   "emitted": 1221,
+   "hit_rate": 0.7764,
+   "pivot_hit_rate": 0.4619,
    "mean_width_pct": 6.9
   },
   "l1_only": {
-   "steps": 1220,
-   "emitted": 1220,
-   "hit_rate": 0.8434,
-   "pivot_hit_rate": 0.573,
+   "steps": 1221,
+   "emitted": 1221,
+   "hit_rate": 0.8436,
+   "pivot_hit_rate": 0.5758,
    "mean_width_pct": 9.35
   },
   "shrink_ratio": 0.262,
