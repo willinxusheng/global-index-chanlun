@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-26T10:36:30+08:00",
+ "generated_at": "2026-12-29T05:04:45+08:00",
  "method": "pivot-cluster resonance v1",
  "params": {
   "window_days": 3,
@@ -372,27 +372,5 @@
    "size": 4
   }
  ],
- "active": [
-  {
-   "t0": "2026-12-15",
-   "t1": "2026-12-17",
-   "type": "L",
-   "markets": [
-    "hsi",
-    "ks11",
-    "ndx",
-    "spx"
-   ],
-   "size": 4,
-   "age_days": 8,
-   "weight": 0.2,
-   "bias_contrib": 0.267,
-   "bias_by_market": {
-    "hsi": 0.4,
-    "ks11": 0.4,
-    "ndx": 0.4,
-    "spx": 0.4
-   }
-  }
- ]
+ "active": []
 }
