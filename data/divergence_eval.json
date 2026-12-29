@@ -60,13 +60,13 @@
      "mean_maxdd_pct": -1.51
     },
     "base": {
-     "n": 2355,
-     "hit_rate": 0.5291,
-     "mean_fwd_pct": 0.094,
+     "n": 2356,
+     "hit_rate": 0.5289,
+     "mean_fwd_pct": 0.093,
      "mean_maxdd_pct": -1.777
     },
-    "hit_gain_pp": 5.91,
-    "mean_gain_pp": 0.093
+    "hit_gain_pp": 5.93,
+    "mean_gain_pp": 0.094
    },
    "h20": {
     "fwd": 20,
@@ -77,13 +77,13 @@
      "mean_maxdd_pct": -2.55
     },
     "base": {
-     "n": 2345,
-     "hit_rate": 0.5015,
-     "mean_fwd_pct": 0.199,
+     "n": 2346,
+     "hit_rate": 0.5013,
+     "mean_fwd_pct": 0.198,
      "mean_maxdd_pct": -2.809
     },
-    "hit_gain_pp": 20.44,
-    "mean_gain_pp": 1.42
+    "hit_gain_pp": 20.46,
+    "mean_gain_pp": 1.421
    }
   },
   "signal_counts": {
@@ -156,13 +156,13 @@
      "mean_maxdd_pct": -0.94
     },
     "base": {
-     "n": 2390,
-     "hit_rate": 0.4925,
-     "mean_fwd_pct": 0.058,
-     "mean_maxdd_pct": -2.462
+     "n": 2391,
+     "hit_rate": 0.4927,
+     "mean_fwd_pct": 0.059,
+     "mean_maxdd_pct": -2.461
     },
-    "hit_gain_pp": 15.04,
-    "mean_gain_pp": 1.305
+    "hit_gain_pp": 15.02,
+    "mean_gain_pp": 1.304
    },
    "h20": {
     "fwd": 20,
@@ -173,13 +173,13 @@
      "mean_maxdd_pct": -2.366
     },
     "base": {
-     "n": 2380,
-     "hit_rate": 0.4937,
-     "mean_fwd_pct": 0.11,
+     "n": 2381,
+     "hit_rate": 0.4935,
+     "mean_fwd_pct": 0.109,
      "mean_maxdd_pct": -3.876
     },
-    "hit_gain_pp": 14.92,
-    "mean_gain_pp": 1.115
+    "hit_gain_pp": 14.94,
+    "mean_gain_pp": 1.116
    }
   },
   "signal_counts": {
@@ -252,13 +252,13 @@
      "mean_maxdd_pct": -2.387
     },
     "base": {
-     "n": 2442,
-     "hit_rate": 0.6458,
-     "mean_fwd_pct": 0.513,
+     "n": 2443,
+     "hit_rate": 0.6459,
+     "mean_fwd_pct": 0.515,
      "mean_maxdd_pct": -1.617
     },
-    "hit_gain_pp": 2.09,
-    "mean_gain_pp": 0.39
+    "hit_gain_pp": 2.08,
+    "mean_gain_pp": 0.388
    },
    "h20": {
     "fwd": 20,
@@ -269,12 +269,12 @@
      "mean_maxdd_pct": -3.252
     },
     "base": {
-     "n": 2432,
-     "hit_rate": 0.6813,
+     "n": 2433,
+     "hit_rate": 0.6815,
      "mean_fwd_pct": 1.035,
-     "mean_maxdd_pct": -2.542
+     "mean_maxdd_pct": -2.544
     },
-    "hit_gain_pp": 20.76,
+    "hit_gain_pp": 20.74,
     "mean_gain_pp": 2.457
    }
   },
@@ -348,13 +348,13 @@
      "mean_maxdd_pct": -2.13
     },
     "base": {
-     "n": 2442,
-     "hit_rate": 0.629,
-     "mean_fwd_pct": 0.666,
-     "mean_maxdd_pct": -2.09
+     "n": 2443,
+     "hit_rate": 0.6291,
+     "mean_fwd_pct": 0.668,
+     "mean_maxdd_pct": -2.089
     },
-    "hit_gain_pp": 14.88,
-    "mean_gain_pp": 0.853
+    "hit_gain_pp": 14.87,
+    "mean_gain_pp": 0.851
    },
    "h20": {
     "fwd": 20,
@@ -365,12 +365,12 @@
      "mean_maxdd_pct": -4.181
     },
     "base": {
-     "n": 2432,
-     "hit_rate": 0.653,
+     "n": 2433,
+     "hit_rate": 0.6531,
      "mean_fwd_pct": 1.336,
-     "mean_maxdd_pct": -3.252
+     "mean_maxdd_pct": -3.253
     },
-    "hit_gain_pp": 12.48,
+    "hit_gain_pp": 12.47,
     "mean_gain_pp": 1.501
    }
   },
