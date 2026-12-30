@@ -480,8 +480,11 @@ function nextDayView(idx, cov) {
   //   观望   = 强信号但无共振确认(dir_sweep_eff, 次日口径), 或强信号与共振方向冲突;
   //   不做   = 弱信号 |sEff|<0.6。
   const resonant = Math.abs(bias) >= 0.3;
-  const sameDir = resonant && ((sEff >= 0) === (bias >= 0));
-  const sw = cov && (cov.dir_sweep_eff || cov.dir_sweep);
+  // [P1 2026-12-30] 冲突判定必须用"原始集成分"而非 sEff: sEff 已把 bias 同向放大 1.6 倍,
+  // 拿它与 bias 比几乎永远同向(历史 4381 样本 conflict=0, 死档)。改用 ensemble_score 后
+  // 复算触发 272 次(6.2%), 才是真实的"强信号与共振方向冲突"。
+  const sc0 = fc.ensemble_score || 0;
+  const sameDir = resonant && ((sc0 >= 0) === (bias >= 0));
   let tier, hit = null, n = null, hitScope = null;
   if (strong && resonant && sameDir) {
     tier = "trade";
@@ -492,8 +495,11 @@ function nextDayView(idx, cov) {
     tier = "conflict";
   } else if (strong) {
     tier = "watch";
-    hit = sw ? sw["1"] : null;
-    n = cov ? (cov.dir_sweep_eff_n || cov.dir_sweep_n) : null;
+    // [P0 2026-12-30] 用 watch_dir_hit(强信号∧无共振样本), 不再套 dir_sweep_eff(混入共振样本、
+    // 6/6 市场系统性高估 +4.43~+11.20pp)。旧 eval 无该字段时回退, 不编造数字。
+    hit = cov && cov.watch_dir_hit != null ? cov.watch_dir_hit
+      : (cov && (cov.dir_sweep_eff || cov.dir_sweep) ? (cov.dir_sweep_eff || cov.dir_sweep)["1"] : null);
+    n = cov ? (cov.watch_dir_n || cov.dir_sweep_eff_n || cov.dir_sweep_n) : null;
     hitScope = "次日同向";
   } else {
     tier = "skip";
@@ -552,7 +558,7 @@ function renderNextDay() {
       (nd.asof ? ' <span style="color:var(--muted-2)">' + nd.asof.slice(5) + '</span>' : '') + '</span>' +
       (stale
         ? '<span class="dir" style="color:var(--muted-2)">— 滞后</span>'
-        : '<span class="dir" style="color:' + col + '">' + (nd.up ? "↑" : "↓") + (nd.up ? "偏多" : "偏空") + '</span>') + '</div>' +
+        : '<span class="dir" style="color:' + col + '" title="集成分方向 · 次日口径(含共振偏斜)">' + (nd.up ? "↑" : "↓") + (nd.up ? "偏多" : "偏空") + '</span>') + '</div>' +
       '<div class="band">' + fmt(nd.lo) + ' ~ ' + fmt(nd.hi) + '</div>' +
       '<div class="sub">带宽 ±' + nd.hwPct.toFixed(2) + '% · 集成分 <b>' + nd.s.toFixed(2) + '</b>' +
       (nd.ndCov != null ? ' · 次日带历史覆盖 <b>' + (nd.ndCov * 100).toFixed(1) + '%</b>' : '') +
@@ -563,6 +569,10 @@ function renderNextDay() {
           (nd.hit != null
             ? ' · ' + nd.hitScope + ' <b>' + (nd.hit * 100).toFixed(1) + '%</b>' + (nd.n ? ' <span style="color:var(--muted-2)">(n=' + nd.n + ')</span>' : '')
             : (nd.tier === "conflict" || nd.tier === "skip" ? '' : ' <span style="color:var(--muted-2)">· 不套用命中率</span>')) + '</div>') +
+      // 概览卡是"缠论结构 10 日方向", 次日卡是"集成分次日方向", 两套口径历史分裂率 14.5~25.7%,
+      // 分裂时明确提示, 避免同一页面两个箭头被读成同一个方向。
+      (!stale && idx.forecast && idx.forecast.direction && (idx.forecast.direction === 'up') !== nd.up
+        ? '<div class="sub"><span style="color:#e3b341">⚠ 10日结构方向相反（次日=集成分 / 概览=缠论结构，口径不同）</span></div>' : '') +
       '<div class="sub">' + latestSignalLine(idx) + '</div>' +
       '</div>';
   });
@@ -923,9 +933,12 @@ function render() {
       const nested2 = (nsCur.level === "D" || nsCur.level === "M") && (nsCur.l2_band || nsCur.band);
       let nt1Text;
       if (nested2) {
-        const w1 = l1b[0] - l1b[1], w2b = nsCur.l2_band || nsCur.band;
+        // [P2 2026-12-30] l1b=[lo,hi] 故 l1b[0]-l1b[1] 恒为负, 原 w1>0 判据永假 →
+        // 图上永远显示"收窄0%", 与 playbook 的真实收窄比(约 25%)自相矛盾。取绝对宽度。
+        const w1 = Math.abs(l1b[1] - l1b[0]), w2b = nsCur.l2_band || nsCur.band;
         const narrow = w1 > 0 ? Math.round((1 - Math.abs(w2b[0] - w2b[1]) / w1) * 100) : 0;
-        nt1Text = "周线带 ⊃ 日线带 · 收窄" + Math.max(0, narrow) + "%";
+        // 标明"当前带静态"收窄, 与 playbook 的"历史平均带宽收窄"区分(两者口径不同, 否则 78% vs 25% 像打架)
+        nt1Text = "周线带 ⊃ 日线带 · 当前带收窄" + Math.max(0, narrow) + "%";
       } else {
         nt1Text = "周线带 ±" + nsCur.window_days + "日";
       }
@@ -940,6 +953,10 @@ function render() {
       zoneLabels.push({ y: yP(nsCur.band[0]) + 12, text: "60分钟锚点 ±" + nsCur.window_days + "日", fill: "#d2a8ff", size: 10 });
     } else if (nsCur.level === "D") {
       zoneLabels.push({ y: yP(nsCur.band[0]) + 12, text: "日线带 ±" + nsCur.window_days + "日", fill: "#d2a8ff", size: 10 });
+    }
+    // 60分钟(L3)源不可用导致降级: 图上直接标注, 避免"当日是 M 级/复跑是 W 级"无从解释
+    if (nsCur.l3_applied === false && nsCur.l3_source === 'unavailable') {
+      zoneLabels.push({ y: yP(nsCur.band[0]) + 27, text: "分钟源不可用 · 已降级 " + nsCur.level + " 级", fill: "#e3b341", size: 9 });
     }
   }
 
@@ -1569,11 +1586,16 @@ function renderPlaybook(res, dvEval) {
       Math.round((nsCur.pivot_hit_rate || 0) * 100) + '%') : '';
     // 收窄比取当日 nested_eval 真值(原硬编码 33–36% 已随数据滚动失真)
     const shrCur = window.__nsEval && window.__nsEval[CUR] ? window.__nsEval[CUR].shrink_ratio : null;
-    const shrCurTxt = shrCur != null ? ' · 嵌套后比单带收窄约 ' + (shrCur * 100).toFixed(0) + '%' : '';
+    const shrCurTxt = shrCur != null ? ' · 历史嵌套带比单带平均收窄约 ' + (shrCur * 100).toFixed(0) + '%' : '';
     nestLine = '<div class="pb-why" style="margin:10px 0 0;">当前市场 <b style="color:var(--violet)">' +
       DATA.indices[CUR].market + '</b> 区间套 <b style="color:var(--violet)">' + (curNested.level || "W") +
       ' 带</b>：转折观察窗 <b style="color:var(--violet)">' + lo + '–' + hi + '</b>（约 ' + curNested.window_days +
       ' 个交易日）' + shrCurTxt + stat + '。价格进入此带再看日线窄带与底背离确认；窄带是入场点不是保险箱，止损照设。</div>';
+    // [P1 2026-12-30] 60分钟(L3)源不可用会静默降级到 W/D 级: 显式告知, 不把降级带当成 60 分钟精化带
+    if (curNested.l3_applied === false && curNested.l3_source === 'unavailable') {
+      nestLine += '<div class="pb-why" style="margin:6px 0 0;color:#f0cc6a;">⚠ 60 分钟锚点源今日不可用，区间套已降级为 ' +
+        (curNested.level || 'W') + ' 级（非 60 分钟精化带），定位精度下降，仓位相应更保守。</div>';
+    }
   }
   // 单源降级风险提示(BUG-4 显式标记)
   if (DATA.indices[CUR] && DATA.indices[CUR].single_source) {

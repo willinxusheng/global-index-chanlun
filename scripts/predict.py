@@ -358,6 +358,10 @@ def evaluate_ab(bars, res_list=None):
     dir_sweep = {h: [0, 0] for h in (1, 3, 5, 10)}      # |sc|>=0.6 样本: [hits, n]
     # |sc_eff|>=0.6 样本(含共振偏斜, 与前端展示方向同口径) —— 修复"回测口径纯 sc / 前端方向含 bias"不一致
     dir_eff_sweep = {h: [0, 0] for h in (1, 3, 5, 10)}
+    # [P0 2026-12-30] watch 档专用: 强信号且"无共振确认"(abs(bias)<0.3)样本上的次日同向命中。
+    # 此前前端 watch 档直接套 dir_sweep_eff["1"], 该指标混入共振在场样本(命中显著更高),
+    # 独立复算 6/6 市场系统性高估 +4.43~+11.20pp(均值 +6.97pp), 属误导性数字。
+    watch_dir = [0, 0]
     res_dir = [0, 0]                                     # |bias|>=0.3 样本 10 日方向
     all_dir = [0, 0]                                     # 全样本 10 日方向基线
     for i in states:
@@ -376,6 +380,11 @@ def evaluate_ab(bars, res_list=None):
                 dir_eff_sweep[h][1] += 1
                 if (sc_eff > 0 and bars[i + h][2] >= c) or (sc_eff < 0 and bars[i + h][2] <= c):
                     dir_eff_sweep[h][0] += 1
+        # watch 档口径: 强信号 ∧ 无共振(|bias|<0.3), 次日(第1日)收盘同向
+        if abs(sc_eff) >= 0.6 and abs(bias) < 0.3 and i + 1 < n:
+            watch_dir[1] += 1
+            if (sc_eff > 0 and bars[i + 1][2] >= c) or (sc_eff < 0 and bars[i + 1][2] <= c):
+                watch_dir[0] += 1
         fwd10 = (bars[i + HORIZON][2] / c - 1) if i + HORIZON < n else None
         if fwd10 is not None:
             all_dir[1] += 1
@@ -450,6 +459,9 @@ def evaluate_ab(bars, res_list=None):
         "dir_sweep_n": dir_sweep[1][1],
         "dir_sweep_eff": {str(h): (round(a / b, 4) if b else None) for h, (a, b) in dir_eff_sweep.items()},
         "dir_sweep_eff_n": dir_eff_sweep[1][1],
+        # watch 档(强信号 ∧ 无共振)次日同向命中, 前端"观望"卡专用, 不再套用混入共振样本的 dir_sweep_eff
+        "watch_dir_hit": round(watch_dir[0] / watch_dir[1], 4) if watch_dir[1] else None,
+        "watch_dir_n": watch_dir[1],
         "res_dir_hit": round(res_dir[0] / res_dir[1], 4) if res_dir[1] else None,
         "res_dir_n": res_dir[1],
         "all_dir_hit": round(all_dir[0] / all_dir[1], 4) if all_dir[1] else None,

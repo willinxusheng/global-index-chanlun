@@ -310,7 +310,7 @@ def main():
     with open("data/indices.json", encoding="utf-8") as fp:
         payload = json.load(fp)
 
-    evals, fatal = {}, False
+    evals, fatal, l3_status = {}, False, {}
     for key, idx in payload["indices"].items():
         bars = idx["klines"]
         ev_n = wf_eval(bars, nested_signal)
@@ -335,6 +335,12 @@ def main():
             fatal = True
             continue
         cur["band"] = [cur["price_lo"], cur["price_hi"]]
+        # [P1 2026-12-30] L3 分钟源可用性写入数据本身(此前只打印到 CI 日志): 源不可用时
+        # 区间套静默降级 W/D 级, 线上与本地复跑会出现"同为当日却一个 M 级一个 W 级",
+        # 前端无法解释。写 l3_source / l3_applied 让数据自描述, 前端据此提示降级。
+        cur["l3_source"] = msrc if msrc in ("eastmoney", "yahoo") else "unavailable"
+        cur["l3_applied"] = (cur["level"] == "M")
+        l3_status[key] = cur["l3_source"] if cur["l3_applied"] else ("source_unavailable" if cur["l3_source"] == "unavailable" else "refine_fallback")
         ok = g8_check(cur)
         print(("  ✅ " if ok else "  ❌ ") + key + ":G8 | 当前=%s级 ±%d日 band=%s 置信=%s | L3源=%s" % (
             cur["level"], cur["window_days"], cur["band"], cur["confidence"], msrc))
@@ -348,7 +354,8 @@ def main():
             ("%.0f%%" % (shrink * 100)) if shrink is not None else "n/a"))
 
     payload["nested_meta"] = {"version": "v2", "method": METHOD,
-                              "win_l1": WIN_L1, "win_l2": WIN_L2, "win_l3": WIN_L3}
+                              "win_l1": WIN_L1, "win_l2": WIN_L2, "win_l3": WIN_L3,
+                              "l3_status": l3_status}
     if fatal:
         print("REAL_EXIT=1 区间套契约未全过, 不改写 indices.json")
         sys.exit(1)
