@@ -1,7 +1,7 @@
 {
  "sh": {
   "k_ewma": 1.4,
-  "cal_train_coverage": 0.8744,
+  "cal_train_coverage": 0.8742,
   "samples": 718,
   "coverage": 0.851,
   "mean_width_pct": 8.93,
@@ -17,11 +17,11 @@
   "cal_curve": [
    [
     1.0,
-    0.7415
+    0.7423
    ],
    [
     1.4,
-    0.8744
+    0.8742
    ],
    [
     1.8,
@@ -57,15 +57,15 @@
    ],
    [
     5.0,
-    0.9949
+    0.9948
    ],
    [
     5.4,
-    0.9949
+    0.9948
    ],
    [
     5.8,
-    0.9949
+    0.9948
    ],
    [
     6.2,
@@ -106,7 +106,7 @@
   "res_dir_n": 82,
   "all_dir_hit": 0.5153,
   "k_path": 1.8,
-  "path_train_cov": 0.8579,
+  "path_train_cov": 0.8577,
   "path_coverage": 0.8231,
   "path_width_pct": 11.65,
   "path_samples": 718
@@ -114,22 +114,22 @@
  "hsi": {
   "k_ewma": 1.4,
   "cal_train_coverage": 0.8547,
-  "samples": 729,
-  "coverage": 0.845,
+  "samples": 728,
+  "coverage": 0.8448,
   "mean_width_pct": 13.09,
-  "next_day_coverage": 0.8464,
-  "next_day_samples": 729,
-  "ablation_no_res_coverage": 0.8326,
+  "next_day_coverage": 0.8462,
+  "next_day_samples": 728,
+  "ablation_no_res_coverage": 0.8324,
   "ablation_no_res_width_pct": 13.11,
   "atr_k": 1.0,
-  "atr_coverage": 0.8409,
+  "atr_coverage": 0.8407,
   "atr_width_pct": 12.29,
-  "v0_val_coverage": 0.4444,
+  "v0_val_coverage": 0.4451,
   "v0_val_width_pct": 6.64,
   "cal_curve": [
    [
     1.0,
-    0.7154
+    0.7144
    ],
    [
     1.4,
@@ -216,12 +216,12 @@
   "dir_sweep_eff_n": 229,
   "res_dir_hit": 0.7745,
   "res_dir_n": 102,
-  "all_dir_hit": 0.4472,
+  "all_dir_hit": 0.4478,
   "k_path": 1.8,
   "path_train_cov": 0.8486,
-  "path_coverage": 0.8409,
+  "path_coverage": 0.8407,
   "path_width_pct": 17.17,
-  "path_samples": 729
+  "path_samples": 728
  },
  "spx": {
   "k_ewma": 1.4,
@@ -449,27 +449,27 @@
  },
  "ks11": {
   "k_ewma": 1.4,
-  "cal_train_coverage": 0.8262,
+  "cal_train_coverage": 0.8272,
   "samples": 724,
   "coverage": 0.8066,
-  "mean_width_pct": 20.01,
+  "mean_width_pct": 20.04,
   "next_day_coverage": 0.8536,
   "next_day_samples": 724,
   "ablation_no_res_coverage": 0.8011,
-  "ablation_no_res_width_pct": 20.09,
+  "ablation_no_res_width_pct": 20.13,
   "atr_k": 1.4,
   "atr_coverage": 0.8481,
-  "atr_width_pct": 25.91,
-  "v0_val_coverage": 0.3867,
-  "v0_val_width_pct": 9.12,
+  "atr_width_pct": 25.97,
+  "v0_val_coverage": 0.3881,
+  "v0_val_width_pct": 9.14,
   "cal_curve": [
    [
     1.0,
-    0.6994
+    0.7004
    ],
    [
     1.4,
-    0.8262
+    0.8272
    ],
    [
     1.8,
@@ -537,55 +537,55 @@
    ]
   ],
   "dir_sweep": {
-   "1": 0.5846,
-   "3": 0.5795,
-   "5": 0.5077,
-   "10": 0.5077
+   "1": 0.5867,
+   "3": 0.5765,
+   "5": 0.5051,
+   "10": 0.5051
   },
-  "dir_sweep_n": 195,
+  "dir_sweep_n": 196,
   "dir_sweep_eff": {
-   "1": 0.6469,
-   "3": 0.6748,
-   "5": 0.6434,
-   "10": 0.6119
+   "1": 0.6481,
+   "3": 0.6725,
+   "5": 0.6411,
+   "10": 0.6098
   },
-  "dir_sweep_eff_n": 286,
+  "dir_sweep_eff_n": 287,
   "res_dir_hit": 0.7241,
   "res_dir_n": 145,
   "all_dir_hit": 0.5511,
   "k_path": 2.1,
   "path_train_cov": 0.8681,
   "path_coverage": 0.8798,
-  "path_width_pct": 32.5,
+  "path_width_pct": 32.56,
   "path_samples": 724
  },
  "n225": {
   "k_ewma": 1.4,
-  "cal_train_coverage": 0.8289,
+  "cal_train_coverage": 0.8279,
   "samples": 723,
-  "coverage": 0.8285,
-  "mean_width_pct": 15.12,
+  "coverage": 0.8299,
+  "mean_width_pct": 15.13,
   "next_day_coverage": 0.8631,
   "next_day_samples": 723,
-  "ablation_no_res_coverage": 0.8188,
-  "ablation_no_res_width_pct": 15.14,
+  "ablation_no_res_coverage": 0.8202,
+  "ablation_no_res_width_pct": 15.15,
   "atr_k": 1.4,
-  "atr_coverage": 0.917,
-  "atr_width_pct": 18.11,
+  "atr_coverage": 0.9184,
+  "atr_width_pct": 18.12,
   "v0_val_coverage": 0.4481,
   "v0_val_width_pct": 6.5,
   "cal_curve": [
    [
     1.0,
-    0.7182
+    0.7172
    ],
    [
     1.4,
-    0.8289
+    0.8279
    ],
    [
     1.8,
-    0.8975
+    0.8965
    ],
    [
     2.2,
@@ -667,8 +667,8 @@
   "all_dir_hit": 0.4896,
   "k_path": 1.8,
   "path_train_cov": 0.832,
-  "path_coverage": 0.8119,
-  "path_width_pct": 19.94,
+  "path_coverage": 0.8133,
+  "path_width_pct": 19.96,
   "path_samples": 723
  }
 }

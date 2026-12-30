@@ -60,12 +60,12 @@
      "mean_maxdd_pct": -1.51
     },
     "base": {
-     "n": 2356,
-     "hit_rate": 0.5289,
+     "n": 2355,
+     "hit_rate": 0.5291,
      "mean_fwd_pct": 0.093,
      "mean_maxdd_pct": -1.777
     },
-    "hit_gain_pp": 5.93,
+    "hit_gain_pp": 5.91,
     "mean_gain_pp": 0.094
    },
    "h20": {
@@ -77,13 +77,13 @@
      "mean_maxdd_pct": -2.55
     },
     "base": {
-     "n": 2346,
-     "hit_rate": 0.5013,
-     "mean_fwd_pct": 0.198,
+     "n": 2345,
+     "hit_rate": 0.5015,
+     "mean_fwd_pct": 0.199,
      "mean_maxdd_pct": -2.809
     },
-    "hit_gain_pp": 20.46,
-    "mean_gain_pp": 1.421
+    "hit_gain_pp": 20.44,
+    "mean_gain_pp": 1.42
    }
   },
   "signal_counts": {
@@ -156,12 +156,12 @@
      "mean_maxdd_pct": -0.94
     },
     "base": {
-     "n": 2391,
-     "hit_rate": 0.4927,
+     "n": 2390,
+     "hit_rate": 0.4929,
      "mean_fwd_pct": 0.059,
-     "mean_maxdd_pct": -2.461
+     "mean_maxdd_pct": -2.462
     },
-    "hit_gain_pp": 15.02,
+    "hit_gain_pp": 15.0,
     "mean_gain_pp": 1.304
    },
    "h20": {
@@ -173,12 +173,12 @@
      "mean_maxdd_pct": -2.366
     },
     "base": {
-     "n": 2381,
-     "hit_rate": 0.4935,
+     "n": 2380,
+     "hit_rate": 0.4933,
      "mean_fwd_pct": 0.109,
-     "mean_maxdd_pct": -3.876
+     "mean_maxdd_pct": -3.877
     },
-    "hit_gain_pp": 14.94,
+    "hit_gain_pp": 14.96,
     "mean_gain_pp": 1.116
    }
   },
@@ -388,11 +388,11 @@
    "fwd": 10,
    "sig_samples": 34,
    "sig_hit_rate": 0.6176,
-   "base_samples": 184,
-   "base_hit_rate": 0.5435,
-   "gain_pp": 7.41,
+   "base_samples": 183,
+   "base_hit_rate": 0.541,
+   "gain_pp": 7.66,
    "mean_fwd_pct": 1.374,
-   "mean_base_pct": 0.773,
+   "mean_base_pct": 0.77,
    "dual_samples": 1,
    "dual_hit_rate": 1.0,
    "donly_samples": 16,
@@ -404,11 +404,11 @@
    "fwd": 20,
    "sig_samples": 34,
    "sig_hit_rate": 0.6471,
-   "base_samples": 184,
-   "base_hit_rate": 0.5272,
-   "gain_pp": 11.99,
+   "base_samples": 183,
+   "base_hit_rate": 0.5246,
+   "gain_pp": 12.25,
    "mean_fwd_pct": 1.777,
-   "mean_base_pct": 0.769,
+   "mean_base_pct": 0.771,
    "dual_samples": 1,
    "dual_hit_rate": 1.0,
    "donly_samples": 16,
@@ -445,12 +445,12 @@
     },
     "base": {
      "n": 2375,
-     "hit_rate": 0.5478,
-     "mean_fwd_pct": 0.486,
+     "hit_rate": 0.5482,
+     "mean_fwd_pct": 0.487,
      "mean_maxdd_pct": -2.312
     },
-    "hit_gain_pp": 34.11,
-    "mean_gain_pp": 3.793
+    "hit_gain_pp": 34.07,
+    "mean_gain_pp": 3.792
    },
    "h20": {
     "fwd": 20,
@@ -463,11 +463,11 @@
     "base": {
      "n": 2365,
      "hit_rate": 0.5603,
-     "mean_fwd_pct": 1.01,
-     "mean_maxdd_pct": -3.628
+     "mean_fwd_pct": 1.009,
+     "mean_maxdd_pct": -3.629
     },
     "hit_gain_pp": 32.86,
-    "mean_gain_pp": 4.439
+    "mean_gain_pp": 4.44
    }
   },
   "signal_counts": {
@@ -517,16 +517,16 @@
     "fwd": 10,
     "sig_samples": 38,
     "sig_hit_rate": 0.5263,
-    "base_hit_rate": 0.4541,
-    "gain_pp": 7.23,
+    "base_hit_rate": 0.4565,
+    "gain_pp": 6.98,
     "mean_fwd_pct": 0.914
    },
    "h20": {
     "fwd": 20,
     "sig_samples": 38,
     "sig_hit_rate": 0.4474,
-    "base_hit_rate": 0.3676,
-    "gain_pp": 7.98,
+    "base_hit_rate": 0.3696,
+    "gain_pp": 7.78,
     "mean_fwd_pct": 1.3
    }
   },
@@ -541,12 +541,12 @@
     },
     "base": {
      "n": 2371,
-     "hit_rate": 0.5757,
-     "mean_fwd_pct": 0.571,
-     "mean_maxdd_pct": -2.078
+     "hit_rate": 0.5761,
+     "mean_fwd_pct": 0.574,
+     "mean_maxdd_pct": -2.076
     },
-    "hit_gain_pp": 32.43,
-    "mean_gain_pp": 3.685
+    "hit_gain_pp": 32.39,
+    "mean_gain_pp": 3.682
    },
    "h20": {
     "fwd": 20,
