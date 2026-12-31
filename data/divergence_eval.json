@@ -350,11 +350,11 @@
     "base": {
      "n": 2443,
      "hit_rate": 0.63,
-     "mean_fwd_pct": 0.673,
+     "mean_fwd_pct": 0.674,
      "mean_maxdd_pct": -2.086
     },
     "hit_gain_pp": 14.78,
-    "mean_gain_pp": 0.846
+    "mean_gain_pp": 0.845
    },
    "h20": {
     "fwd": 20,
