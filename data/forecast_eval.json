@@ -233,27 +233,27 @@
  },
  "spx": {
   "k_ewma": 1.4,
-  "cal_train_coverage": 0.8468,
+  "cal_train_coverage": 0.8469,
   "samples": 744,
   "coverage": 0.8602,
-  "mean_width_pct": 8.34,
-  "next_day_coverage": 0.8508,
+  "mean_width_pct": 8.35,
+  "next_day_coverage": 0.8495,
   "next_day_samples": 744,
   "ablation_no_res_coverage": 0.8642,
-  "ablation_no_res_width_pct": 8.34,
+  "ablation_no_res_width_pct": 8.35,
   "atr_k": 1.0,
   "atr_coverage": 0.8454,
-  "atr_width_pct": 7.78,
+  "atr_width_pct": 7.79,
   "v0_val_coverage": 0.4167,
-  "v0_val_width_pct": 4.16,
+  "v0_val_width_pct": 4.17,
   "cal_curve": [
    [
     1.0,
-    0.6985
+    0.6988
    ],
    [
     1.4,
-    0.8468
+    0.8469
    ],
    [
     1.8,
@@ -277,7 +277,7 @@
    ],
    [
     3.8,
-    0.99
+    0.9901
    ],
    [
     4.2,
@@ -321,59 +321,59 @@
    ]
   ],
   "dir_sweep": {
-   "1": 0.4951,
-   "3": 0.5,
-   "5": 0.4853,
-   "10": 0.5392
+   "1": 0.4927,
+   "3": 0.4976,
+   "5": 0.4829,
+   "10": 0.5366
   },
-  "dir_sweep_n": 204,
+  "dir_sweep_n": 205,
   "dir_sweep_eff": {
-   "1": 0.5861,
-   "3": 0.6093,
-   "5": 0.5927,
-   "10": 0.6126
+   "1": 0.5842,
+   "3": 0.6073,
+   "5": 0.5908,
+   "10": 0.6106
   },
-  "dir_sweep_eff_n": 302,
-  "watch_dir_hit": 0.5254,
-  "watch_dir_n": 177,
+  "dir_sweep_eff_n": 303,
+  "watch_dir_hit": 0.5225,
+  "watch_dir_n": 178,
   "trade_dir_hit": 0.6282,
   "trade_dir_n": 78,
   "res_dir_hit": 0.6538,
   "res_dir_n": 130,
-  "all_dir_hit": 0.5094,
+  "all_dir_hit": 0.5081,
   "k_path": 1.8,
-  "path_train_cov": 0.8498,
-  "path_coverage": 0.8414,
-  "path_width_pct": 10.88,
+  "path_train_cov": 0.8499,
+  "path_coverage": 0.8401,
+  "path_width_pct": 10.9,
   "path_samples": 744
  },
  "ndx": {
   "k_ewma": 1.4,
-  "cal_train_coverage": 0.8348,
+  "cal_train_coverage": 0.835,
   "samples": 744,
   "coverage": 0.8669,
-  "mean_width_pct": 11.81,
-  "next_day_coverage": 0.8454,
+  "mean_width_pct": 11.83,
+  "next_day_coverage": 0.8441,
   "next_day_samples": 744,
   "ablation_no_res_coverage": 0.8562,
-  "ablation_no_res_width_pct": 11.81,
+  "ablation_no_res_width_pct": 11.82,
   "atr_k": 1.0,
   "atr_coverage": 0.8427,
-  "atr_width_pct": 10.91,
+  "atr_width_pct": 10.92,
   "v0_val_coverage": 0.418,
-  "v0_val_width_pct": 5.99,
+  "v0_val_width_pct": 6.01,
   "cal_curve": [
    [
     1.0,
-    0.6816
+    0.6819
    ],
    [
     1.4,
-    0.8348
+    0.835
    ],
    [
     1.8,
-    0.9234
+    0.9235
    ],
    [
     2.2,
@@ -389,7 +389,7 @@
    ],
    [
     3.4,
-    0.991
+    0.9911
    ],
    [
     3.8,
@@ -437,30 +437,30 @@
    ]
   ],
   "dir_sweep": {
-   "1": 0.5408,
-   "3": 0.5751,
-   "5": 0.5536,
-   "10": 0.5665
+   "1": 0.5385,
+   "3": 0.5726,
+   "5": 0.5513,
+   "10": 0.5641
   },
-  "dir_sweep_n": 233,
+  "dir_sweep_n": 234,
   "dir_sweep_eff": {
-   "1": 0.6168,
-   "3": 0.6647,
-   "5": 0.6497,
-   "10": 0.6228
+   "1": 0.6149,
+   "3": 0.6627,
+   "5": 0.6478,
+   "10": 0.6209
   },
-  "dir_sweep_eff_n": 334,
-  "watch_dir_hit": 0.565,
-  "watch_dir_n": 200,
+  "dir_sweep_eff_n": 335,
+  "watch_dir_hit": 0.5622,
+  "watch_dir_n": 201,
   "trade_dir_hit": 0.6591,
   "trade_dir_n": 88,
   "res_dir_hit": 0.6549,
   "res_dir_n": 142,
   "all_dir_hit": 0.5175,
   "k_path": 1.8,
-  "path_train_cov": 0.8488,
+  "path_train_cov": 0.8489,
   "path_coverage": 0.8535,
-  "path_width_pct": 15.5,
+  "path_width_pct": 15.52,
   "path_samples": 744
  },
  "ks11": {
