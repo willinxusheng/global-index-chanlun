@@ -85,7 +85,7 @@ klines 元素：`[date, open, close, high, low, volume]`，默认 550 根日 K�
 
 | 档位 | 判据 | 展示的命中率口径 |
 | --- | --- | --- |
-| **可交易** | `|sEff|≥0.6` ∧ 共振在场 `|res_bias|≥0.3` ∧ **原始 `ensemble_score` 与 bias 同向** | `res_dir_hit`（共振样本 **10 日**同向，如实标注口径） |
+| **可交易** | `|sEff|≥0.6` ∧ 共振在场 `|res_bias|≥0.3` ∧ **原始 `ensemble_score` 与 bias 同向** | `trade_dir_hit`（**与档位判据同口径**样本的 **10 日**同向，2026-12-31 起专用） |
 | **观望** | 强信号但无共振确认，或强信号与共振方向冲突（`conflict` 不套命中率） | `watch_dir_hit`（**无共振强信号**样本的**次日**同向，2026-12-30 起专用口径） |
 | **不做** | 弱信号 `|sEff|<0.6` | 不套用任何命中率 |
 
@@ -99,6 +99,13 @@ klines 元素：`[date, open, close, high, low, volume]`，默认 550 根日 K�
 后端新增 `watch_dir_hit/watch_dir_n`（强信号 ∧ `|bias|<0.3`），前端专用，旧 eval 无字段时回退并如实标注。
 ② `conflict` 档此前用 `sEff`（已含 1.6×bias）与 bias 比方向，历史 4381 样本触发 **0 次**（死档）；
 改用原始 `ensemble_score` 与 bias 比，复算触发 **272 次（6.2%）**，才是真实的方向冲突。
+
+**口径修订（2026-12-31）**：可交易档此前套 `res_dir_hit`（**全部** `|bias|≥0.3` 样本按 bias 方向的 10 日命中），
+分母混入方向冲突样本与弱信号样本，与"强 ∧ 共振 ∧ 同向"判据不符。独立复算真实 trade 样本
+（n=48–91）与展示值偏差 **−8.48～+4.21pp**（hsi 高估 8.48pp、sh 低估 4.21pp），展示 n=82–165 也放大了样本量。
+后端新增 `trade_dir_hit/trade_dir_n`，前端可交易档专用；旧 eval 无字段时回退 `res_dir_hit`
+并把口径名标为「10日同向(全共振样本·旧口径)」，不编造数字。至此三档中两档展示的命中率
+都与各自档位判据逐项一致。`res_dir_hit` 仍保留给共振增益统计与决策规则表使用。
 
 **新鲜度门禁**：交易日口径（`tDays` 剔除周六日，避免"周五数据周日看"误判）。某市场 `last_date`
 落后全市场基准日 `maxLast` **≥2 个交易日** → 次日卡整卡降级（半透明 + 灰边 + "— 滞后"），
@@ -136,7 +143,10 @@ banner 告警用相对今天 ≥3 个交易日的更宽阈值（容忍周末/单
 
 - **L1 周线级**：周线笔 Fibonacci 投影宽带，时间窗 ±15 交易日
 - **L2 日线级**：周线笔进行中且日线回调段出现时，日线段投影与 L1 带取交集，窗收窄至 ±6 交易日
-- **L3 60分钟锚点（v2，实验级）**：60m 笔在周线笔方向上的新转折与父级带取交集，窗 ±2 交易日；分钟源东财→Yahoo 双通道，双失败优雅降级（无 walk-forward，仅当前锚点）
+- **L3 60分钟锚点（v2，实验级）**：60m 笔在周线笔方向上的新转折与父级带取交集，窗 ±2 交易日；分钟源东财→Yahoo 双通道，双失败优雅降级（无 walk-forward，仅当前锚点）。
+  降级状态由 `nested_meta.l3_status` 逐市场自描述（`yahoo`/`eastmoney` 表示已应用、`source_unavailable` 表示源全挂、
+  `refine_fallback` 表示**源成功但精化/收窄保护未达标**）；前端以该字段为准，两种情况都在图上与操作手册显式标注降级，
+  不会把回落带误读为 60 分钟精化带（2026-12-31 起覆盖 `refine_fallback`）。
 - **实证（双口径，不可混用）**：嵌套把带宽收窄 33–37%。
   - `hit_rate` = **路径触带率**（未来窗内任一收盘价落入价位带，宽松路径覆盖）：嵌套 66–74% vs L1-only 79–86%。
   - `pivot_hit_rate` = **真实转折落入率**（未来 10 日内 ≥3% zigzag 客观转折收盘落入带，严格）：嵌套 35–46% vs L1-only 51–61%。
@@ -250,6 +260,18 @@ K 线 6/6 OHLC 合法（`high≥max(o,c) ∧ low≤min(o,c)`）、无重复/乱�
 | **P2** | 图上「周线带 ⊃ 日线带 · 收窄 0%」恒为 0：`l1b[0]-l1b[1]`（[lo,hi]）恒负，`w1>0` 判据永假 | sh 实际静态收窄 78.4%（285.00→61.46），修复后 headless 显示"当前带收窄78%" | `w1` 改取绝对宽度；并把图上文案限定为「当前带静态收窄」、playbook 限定为「历史平均带宽收窄」，区分两个不同口径（78% vs 25% 非矛盾） |
 
 **当日结论口径**：6/6 市场 `res_bias=0`（12-17 底部簇 age=12，10 天线衰减已归零，`res.active=[]`），故无共振在场、无 conflict，档位为 **3 观望（sh/hsi/ks11）+ 3 不做（spx/ndx/n225）**。命中率下调是**修正统计口径**而非预测能力变差。
+
+## 审计与修复（2026-12-31）
+
+**独立复算**：重写 holdout 循环 **120 项指标 0 差异**；6/6 市场 OHLC 全合法（0 违例/非有限/重复/乱序）；`signals.points` 独立重算 6/6 与 payload **0 diff**，六类买卖点每市场齐全；两份共振聚类实现 131 簇完全一致；`indices.json.gz` 解压后与 `indices.json` **字节级一致**；全链副本 predict/nested/resonance/divergence 均 `REAL_EXIT=0`。
+
+| # | Bug | 证据 | 修复 |
+| --- | --- | --- | --- |
+| **P0** | 可交易档命中率套 `res_dir_hit`（**全部** `|bias|>=0.3` 样本按 bias 方向），与"强 ∧ 共振 ∧ 同向"档位判据不符 —— 12-30 修 watch 档时遗留的另一半 | 独立复算真实 trade 样本 n=48–91 与展示值偏差：sh +4.21pp、hsi **−8.48pp**、spx −2.56pp、ndx +0.42pp、ks11 −2.84pp、n225 −4.37pp；展示 n=82–165 混入冲突与弱信号样本 | `evaluate_ab` 新增 `trade_dir_hit/trade_dir_n`（判据逐项一致、按展示方向 sEff 判 10 日同向）；前端 `trade` 档专用，旧 eval 回退并在口径名标注「全共振样本·旧口径」 |
+| **P1** | L3 降级透明化只覆盖 `l3_source==='unavailable'`，**源成功但精化未达标**（`refine_fallback`）静默降级 | 线上 12-31 `nested_meta.l3_status` 6/6 全为 `refine_fallback`、`l3_source='yahoo'`、`l3_applied=false`；headless 图上 `zone` 仅「周线带 ±15日」，playbook 无降级提示，覆盖 **0/6**，且 `l3_status` 写入数据后前端从未读取 | 新增 `l3Downgrade()` 以 `nested_meta.l3_status` 为准（旧数据回退字段组合），图上 zoneLabels 与 playbook 分别标注「分钟源不可用」/「60分钟锚点未达标」及回落级别；M 级已应用时不提示 |
+| **P2** | `fetchJSON`/`fetchGzipJSON` 超时只 reject Promise，**不 abort 底层请求** | 12-31 实测 CDN 单文件下载 305s；超时后旧请求仍在后台占带宽，自动重试会与之并发抢同一慢链路 | 两处均加 `AbortController`，超时时 `ctrl.abort()` 取消请求再 reject；成功/失败均 `clearTimeout` |
+
+**当日结论口径**：`generated_at 2026-12-31 10:59:53+08:00`，6/6 `last_date=2026-12-30`（同步），sh/hsi 的 12-31 盘中快照被收盘闸门丢弃；`res.active=[]`、`res_bias` 全 0 → 无共振在场、无 conflict；6/6 全部 **不做**（`|sEff|<0.6`：sh +0.02、hsi −0.51、spx −0.30、ndx −0.34、ks11 −0.59、n225 +0.42）。次日带 ±1.09%–3.78%，holdout 覆盖 84.5%–86.6%。区间套 6/6 为 `refine_fallback`（sh/ks11/n225 W 级，hsi/spx/ndx D 级）。`signals.as_of == last_date` 6/6，10 标签 0 重叠、JS 0 错误。
 
 ## 架构纪律
 

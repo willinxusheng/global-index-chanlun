@@ -463,6 +463,25 @@ function sEffOf(fc) {
   return Math.max(-1.3, Math.min(1.3, (fc.ensemble_score || 0) + sk * (fc.res_bias || 0)));
 }
 
+// [P1 2026-12-31] L3(60分钟锚点)降级原因。12-30 只处理 l3_source==='unavailable',
+// 但线上真实数据常见 l3_source='yahoo' 且 l3_applied=false(源成功、精化/收窄保护未达标),
+// nested_meta.l3_status='refine_fallback' —— 此时图上与 playbook 都零提示, 降级透明化覆盖 0/6。
+// 统一以数据自描述的 l3_status 为准, 旧数据回退 l3_source/l3_applied 组合。
+function l3Downgrade(key, ns) {
+  if (!ns || ns.l3_applied !== false) return null;
+  const st = (DATA && DATA.nested_meta && DATA.nested_meta.l3_status)
+    ? DATA.nested_meta.l3_status[key] : null;
+  const srcBad = st === 'source_unavailable' || ns.l3_source === 'unavailable';
+  const lvl = ns.level || 'W';
+  return {
+    short: (srcBad ? '分钟源不可用' : '60分钟锚点未达标') + ' · 已降级 ' + lvl + ' 级',
+    long: srcBad
+      ? '⚠ 60 分钟锚点源今日不可用，区间套已降级为 ' + lvl + ' 级（非 60 分钟精化带），定位精度下降，仓位相应更保守。'
+      : '⚠ 60 分钟锚点已取到，但精化/收窄保护未达标（' + (st || 'refine_fallback') +
+        '），区间套已回落 ' + lvl + ' 级（非 60 分钟精化带），定位精度下降，仓位相应更保守。'
+  };
+}
+
 function nextDayView(idx, cov) {
   // 次日视角: 与 10 日带同口径缩放 —— hw(1日) = k * σ * √1, k 已由 10 日 85% 覆盖校准
   // 命中率口径必须与"方向"完全一致: 方向用 sEff(含共振偏斜), 故命中率取 dir_sweep_eff;
@@ -488,9 +507,14 @@ function nextDayView(idx, cov) {
   let tier, hit = null, n = null, hitScope = null;
   if (strong && resonant && sameDir) {
     tier = "trade";
-    hit = cov && cov.res_dir_hit != null ? cov.res_dir_hit : null;
-    n = cov && cov.res_dir_n != null ? cov.res_dir_n : null;
-    hitScope = "10日同向";
+    // [P0 2026-12-31] 用 trade_dir_hit(与档位判据同口径: 强∧共振∧同向), 不再套 res_dir_hit
+    // (全部共振在场样本, 混冲突/弱信号, 独立复算 6/6 偏差 −8.48~+4.21pp)。旧 eval 无该字段时
+    // 回退并在口径名上如实标注, 不编造数字。
+    hit = cov && cov.trade_dir_hit != null ? cov.trade_dir_hit
+      : (cov && cov.res_dir_hit != null ? cov.res_dir_hit : null);
+    n = cov && cov.trade_dir_n != null ? cov.trade_dir_n
+      : (cov && cov.res_dir_n != null ? cov.res_dir_n : null);
+    hitScope = cov && cov.trade_dir_hit != null ? "10日同向" : "10日同向(全共振样本·旧口径)";
   } else if (strong && resonant && !sameDir) {
     tier = "conflict";
   } else if (strong) {
@@ -954,9 +978,10 @@ function render() {
     } else if (nsCur.level === "D") {
       zoneLabels.push({ y: yP(nsCur.band[0]) + 12, text: "日线带 ±" + nsCur.window_days + "日", fill: "#d2a8ff", size: 10 });
     }
-    // 60分钟(L3)源不可用导致降级: 图上直接标注, 避免"当日是 M 级/复跑是 W 级"无从解释
-    if (nsCur.l3_applied === false && nsCur.l3_source === 'unavailable') {
-      zoneLabels.push({ y: yP(nsCur.band[0]) + 27, text: "分钟源不可用 · 已降级 " + nsCur.level + " 级", fill: "#e3b341", size: 9 });
+    // 60分钟(L3)降级: 源不可用或精化未达标都标注, 避免"当日是 M 级/复跑是 W 级"无从解释
+    const l3d = l3Downgrade(CUR, nsCur);
+    if (l3d) {
+      zoneLabels.push({ y: yP(nsCur.band[0]) + 27, text: l3d.short, fill: "#e3b341", size: 9 });
     }
   }
 
@@ -1591,10 +1616,11 @@ function renderPlaybook(res, dvEval) {
       DATA.indices[CUR].market + '</b> 区间套 <b style="color:var(--violet)">' + (curNested.level || "W") +
       ' 带</b>：转折观察窗 <b style="color:var(--violet)">' + lo + '–' + hi + '</b>（约 ' + curNested.window_days +
       ' 个交易日）' + shrCurTxt + stat + '。价格进入此带再看日线窄带与底背离确认；窄带是入场点不是保险箱，止损照设。</div>';
-    // [P1 2026-12-30] 60分钟(L3)源不可用会静默降级到 W/D 级: 显式告知, 不把降级带当成 60 分钟精化带
-    if (curNested.l3_applied === false && curNested.l3_source === 'unavailable') {
-      nestLine += '<div class="pb-why" style="margin:6px 0 0;color:#f0cc6a;">⚠ 60 分钟锚点源今日不可用，区间套已降级为 ' +
-        (curNested.level || 'W') + ' 级（非 60 分钟精化带），定位精度下降，仓位相应更保守。</div>';
+    // [P1 2026-12-31] 60分钟(L3)降级: 源不可用 + 精化未达标两种情况都显式告知,
+    // 不把降级带当成 60 分钟精化带(线上 12-31 为 6/6 refine_fallback, 旧判据覆盖 0/6)
+    const l3d = l3Downgrade(CUR, curNested);
+    if (l3d) {
+      nestLine += '<div class="pb-why" style="margin:6px 0 0;color:#f0cc6a;">' + l3d.long + '</div>';
     }
   }
   // 单源降级风险提示(BUG-4 显式标记)
@@ -1700,10 +1726,13 @@ function renderGlobalStats(res, ev) {
 }
 
 function fetchJSON(url, timeoutMs) {
-  // 超时控制: 慢网/CDN 卡住时不要无限等待
+  // 超时控制: 慢网/CDN 卡住时不要无限等待; 且必须 abort 底层请求,
+  // 否则"超时"只是放弃 Promise, 旧请求仍在后台占带宽, 自动重试会与它并发抢同一条慢链路
+  // (12-31 实测 CDN 单文件 305s, 不取消请求会反复叠加下载)。
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("超时")), timeoutMs || 20000);
-    fetch(url).then(r => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { ctrl.abort(); reject(new Error("超时")); }, timeoutMs || 20000);
+    fetch(url, { signal: ctrl.signal }).then(r => {
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     }).then(v => { clearTimeout(timer); resolve(v); })
@@ -1713,9 +1742,10 @@ function fetchJSON(url, timeoutMs) {
 function fetchGzipJSON(url, timeoutMs) {
   // 主数据 gzip 版: CI 生成 .gz(-74%体积), 前端解压; 兼容服务器自动解压(Content-Encoding: gzip)
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("超时")), timeoutMs);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { ctrl.abort(); reject(new Error("超时")); }, timeoutMs);
     const done = e => { clearTimeout(timer); reject(e); };
-    fetch(url).then(async r => {
+    fetch(url, { signal: ctrl.signal }).then(async r => {
       if (!r.ok) throw new Error("HTTP " + r.status);
       const buf = await r.arrayBuffer();
       let text;

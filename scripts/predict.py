@@ -362,6 +362,11 @@ def evaluate_ab(bars, res_list=None):
     # 此前前端 watch 档直接套 dir_sweep_eff["1"], 该指标混入共振在场样本(命中显著更高),
     # 独立复算 6/6 市场系统性高估 +4.43~+11.20pp(均值 +6.97pp), 属误导性数字。
     watch_dir = [0, 0]
+    # [P0 2026-12-31] trade 档专用: 强信号 ∧ 共振在场 ∧ 原始集成分与 bias 同向(前端 tier='trade' 判据)
+    # 的 10 日方向命中。此前前端直接展示 res_dir_hit(全部 |bias|>=0.3 样本按 bias 方向),
+    # 分母混入冲突样本与弱信号样本, 与档位判据不符: 独立复算 6/6 偏差 −8.48~+4.21pp,
+    # 展示 n=82~165 而真实 trade 样本仅 48~91。与 12-30 修 watch 档属同类"口径修一半"遗留。
+    trade_dir = [0, 0]
     res_dir = [0, 0]                                     # |bias|>=0.3 样本 10 日方向
     all_dir = [0, 0]                                     # 全样本 10 日方向基线
     for i in states:
@@ -394,6 +399,12 @@ def evaluate_ab(bars, res_list=None):
                 res_dir[1] += 1
                 if fwd10 * (1 if bias > 0 else -1) > 0:
                     res_dir[0] += 1
+            # trade 档口径: 与前端 nextDayView 的 tier='trade' 判据逐项一致
+            # (强信号 |sEff|>=0.6 ∧ |bias|>=0.3 ∧ 原始集成分与 bias 同向), 按展示方向 sEff 判 10 日同向
+            if abs(sc_eff) >= 0.6 and abs(bias) >= 0.3 and ((sc >= 0) == (bias >= 0)):
+                trade_dir[1] += 1
+                if fwd10 * (1 if sc_eff > 0 else -1) > 0:
+                    trade_dir[0] += 1
         lo2, hi2 = band_v1(st, c, vol_px, sc_eff, k_ewma)
         loa, hia = band_v1(st, c, vol_px, sc, k_ewma)        # 消融: 无共振偏斜
         lo1, hi1 = band_v1(st, c, a, sc_eff, k_atr)          # v1: ATR
@@ -462,6 +473,9 @@ def evaluate_ab(bars, res_list=None):
         # watch 档(强信号 ∧ 无共振)次日同向命中, 前端"观望"卡专用, 不再套用混入共振样本的 dir_sweep_eff
         "watch_dir_hit": round(watch_dir[0] / watch_dir[1], 4) if watch_dir[1] else None,
         "watch_dir_n": watch_dir[1],
+        # trade 档(强∧共振∧同向) 10 日同向命中, 前端"可交易"卡专用, 不再套全共振样本的 res_dir_hit
+        "trade_dir_hit": round(trade_dir[0] / trade_dir[1], 4) if trade_dir[1] else None,
+        "trade_dir_n": trade_dir[1],
         "res_dir_hit": round(res_dir[0] / res_dir[1], 4) if res_dir[1] else None,
         "res_dir_n": res_dir[1],
         "all_dir_hit": round(all_dir[0] / all_dir[1], 4) if all_dir[1] else None,
